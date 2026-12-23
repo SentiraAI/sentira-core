@@ -370,6 +370,7 @@ guscio si fa una volta qui.
 | `sentira-core/chat` | la pagina chat (sopra) |
 | `sentira-core/consumo` | `<ConsumoAI etichette intestazione className>`: spesa AI in € (mese, storico 6/12/24 mesi, per funzione, totali). Legge `GET /api/usage/stats`, che l'app serve con `sentira_core.ai_usage.usage_stats(db, PRICING, mesi=…, colonna_data=…)`; cambio `AI_USD_TO_EUR` (default 0.86) |
 | `sentira-core/tutorial` | per le demo: `<TestataDemo passi chiave ripristino>` nella prop `testata` del `Guscio` (avviso, tutorial che si propone la prima volta, ripristino con `POST /api/demo/ripristina`) e `<Tutorial>` da solo. Un `Passo` illumina un elemento (`dove`) e con `fatto` aspetta che l'utente lo faccia davvero. Lo sfondo del tutorial sta sopra i dialog: ciò che si illumina va in pagina, non in un `Dialog` |
+| `sentira-core/elenco` | `<Elenco righe testo unita schede filtri perPagina>`: per ogni elenco lungo. Schede col contatore, ricerca (tutte le parole, senza accenti), filtri a menu, pagine da 25, stato vuoto con «Azzera». Le righe le disegna l'app: `children` riceve quelle della pagina. `type Filtro` = `{ nome, voci, vale }`. Filtra nel browser: fino a qualche migliaio di righe |
 | `sentira-core/stili.css` | `@theme inline` (token → utility, comprese sidebar e grafici), `tw-animate-css`, `@layer base`, le classi usate dai componenti, il tema Sentira di default (rame su grafite, scuro e chiaro) e le decorazioni comuni (`card-copper-top`, grana, `seg`…) |
 
 Nell'app, una volta:
@@ -426,6 +427,7 @@ Arriva alle app con lo stesso giro della chat: nuovo tag, `npm install` del tarb
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e . pytest
 .venv/bin/python -m pytest tests/ -q
+node --test tests/elenco.test.ts
 ```
 
 I test non toccano mai la rete: `httpx` viene sostituito. Mandare una email vera
@@ -448,7 +450,8 @@ algoritmo JWT fisso, niente URL con segreti nei log, niente menzioni Discord), `
 pagine protette, il tema Sentira e le decorazioni in `stili.css`, lo sfondo del `Login`:
 le app tolgono `AppSidebar`, `CockpitHeader`, `ParticlesCanvas` e i token copiati;
 `titoloSezione` diventa `voceAttiva`, `MobileBottomNav` e `ThemeToggle` non si esportano più), `v15` a `1.10.0`
-(`sentira-core/tutorial`: il giro guidato delle demo, nato in DDS Desk, con i passi «tocca a te»).
+(`sentira-core/tutorial`: il giro guidato delle demo, nato in DDS Desk, con i passi «tocca a te»), `v16` a `1.11.0`
+(`sentira-core/elenco`: ricerca, filtri e pagine per gli elenchi lunghi).
 Confronto, criteri di ammissione e passaggi di aggiornamento:
 [migrazione v5](docs/migrazione-v5.md).
 

@@ -1,6 +1,6 @@
 {
   "name": "sentira-core",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "private": true,
   "description": "Componenti React comuni ai frontend Sentira. Sorgenti TSX: l'app li compila con transpilePackages.",
   "license": "MIT",
@@ -14,7 +14,8 @@
     "./ui": "./web/ui/index.ts",
     "./auth": "./web/auth/index.ts",
     "./layout": "./web/layout/index.ts",
-    "./tutorial": "./web/tutorial/index.ts"
+    "./tutorial": "./web/tutorial/index.ts",
+    "./elenco": "./web/elenco/index.ts"
   },
   "files": [
     "web"
