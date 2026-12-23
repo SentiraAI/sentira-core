@@ -365,7 +365,7 @@ guscio si fa una volta qui.
 | `sentira-core/formato` | `parseUtc` (il backend manda UTC senza offset), `dataRelativa`, `data(iso, stile)` (`breve`, `numerica`, `media`, `mediaOra`), `numero`, `euro`, `plurale`. Solo `Intl` |
 | `sentira-core/motion` | `FadeIn`, `StaggerList`, `AnimatedNumber` (in formato italiano), `PageTransition` |
 | `sentira-core/ui` | `cn`, `useIsMobile`, `EmptyState`, `ErrorState`, `LoadingState`, `KpiCard`, `Conferma` (al posto di `window.confirm`), `ChartTooltip`, `coloreSerie(i)`. Accanto, un file ciascuno, i componenti shadcn (`web/ui/button.tsx`…) |
-| `sentira-core/auth` | `AuthGuard` (sblocca solo con `autenticato: true`), `esci()` |
+| `sentira-core/auth` | `AuthGuard` (sblocca solo con `autenticato: true`; se il server non risponde, «Riprova»), `esci()` |
 | `sentira-core/layout` | `Guscio` (login verificato, menu laterale, testata con titolo e orologio, barra mobile), `type Conteggio`, `Providers`, `Login` (sfondo di default: particelle nel colore del brand e grana), `ErrorPage`, `NotFound`, `type NavItem`, `voceAttiva`, `useConteggio<T>(path)` |
 | `sentira-core/chat` | la pagina chat (sopra) |
 | `sentira-core/consumo` | `<ConsumoAI etichette intestazione className>`: spesa AI in € (mese, storico 6/12/24 mesi, per funzione, totali). Legge `GET /api/usage/stats`, che l'app serve con `sentira_core.ai_usage.usage_stats(db, PRICING, mesi=…, colonna_data=…)`; cambio `AI_USD_TO_EUR` (default 0.86) |
@@ -451,7 +451,8 @@ pagine protette, il tema Sentira e le decorazioni in `stili.css`, lo sfondo del 
 le app tolgono `AppSidebar`, `CockpitHeader`, `ParticlesCanvas` e i token copiati;
 `titoloSezione` diventa `voceAttiva`, `MobileBottomNav` e `ThemeToggle` non si esportano più), `v15` a `1.10.0`
 (`sentira-core/tutorial`: il giro guidato delle demo, nato in DDS Desk, con i passi «tocca a te»), `v16` a `1.11.0`
-(`sentira-core/elenco`: ricerca, filtri e pagine per gli elenchi lunghi).
+(`sentira-core/elenco`: ricerca, filtri e pagine per gli elenchi lunghi), `v17` a `1.11.1`
+(`AuthGuard`: al login va solo chi il server dice fuori; rete giù o ricaricamento mostrano «Riprova»).
 Confronto, criteri di ammissione e passaggi di aggiornamento:
 [migrazione v5](docs/migrazione-v5.md).
 

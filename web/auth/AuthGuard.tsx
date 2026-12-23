@@ -2,43 +2,45 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { LoadingState } from "../ui/stati";
+import { ErrorState, LoadingState } from "../ui/stati";
+import { esitoSessione } from "./sessione";
 
 /** Niente di ciò che sta dietro il login si vede finché il cookie non è verificato.
  *
  *  Il controllo è nel browser (export statico: nessun server che reindirizzi prima).
- *  Si sblocca SOLO con `autenticato: true`: qualunque altro esito (401, rete giù,
- *  risposta strana) porta al login, senza far lampeggiare la pagina protetta. Se il
- *  componente sparisce prima della risposta, la risposta viene ignorata. */
+ *  Si sblocca SOLO con `autenticato: true`. Chi il server dice fuori va al login; se
+ *  il server non risponde la pagina resta chiusa, con «Riprova», perché la sessione può
+ *  essere ancora buona. Se il componente sparisce prima della risposta, viene ignorata. */
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const [verificato, setVerificato] = useState(false);
+  const [stato, setStato] = useState<"verifica" | "dentro" | "errore">("verifica");
 
   useEffect(() => {
     let annullato = false;
-
-    async function controlla() {
-      try {
-        const res = await fetch("/api/auth/me", { credentials: "include" });
-        const corpo = res.ok ? await res.json() : null;
-        if (annullato) return;
-        if (!corpo?.autenticato) {
-          router.replace("/login");
-          return;
-        }
-        setVerificato(true);
-      } catch {
-        if (!annullato) router.replace("/login");
-      }
-    }
-
-    void controlla();
+    void esitoSessione(fetch("/api/auth/me", { credentials: "include" })).then((esito) => {
+      if (annullato) return;
+      if (esito === "fuori") router.replace("/login");
+      else setStato(esito);
+    });
     return () => {
       annullato = true;
     };
   }, [router]);
 
-  if (!verificato) {
+  if (stato === "errore") {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6">
+        {/* Ricarica tutta la pagina: se è scaduto l'accesso di Cloudflare, lo richiede. */}
+        <ErrorState
+          title="Il server non risponde"
+          body="Controlla la connessione e riprova."
+          onRetry={() => window.location.reload()}
+        />
+      </div>
+    );
+  }
+
+  if (stato === "verifica") {
     return (
       <div className="flex min-h-screen flex-col gap-4 p-6">
         <LoadingState rows={1} height="h-9" className="max-w-xs" />
