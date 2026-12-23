@@ -369,6 +369,7 @@ guscio si fa una volta qui.
 | `sentira-core/layout` | `Guscio` (login verificato, menu laterale, testata con titolo e orologio, barra mobile), `type Conteggio`, `Providers`, `Login` (sfondo di default: particelle nel colore del brand e grana), `ErrorPage`, `NotFound`, `type NavItem`, `voceAttiva`, `useConteggio<T>(path)` |
 | `sentira-core/chat` | la pagina chat (sopra) |
 | `sentira-core/consumo` | `<ConsumoAI etichette intestazione className>`: spesa AI in € (mese, storico 6/12/24 mesi, per funzione, totali). Legge `GET /api/usage/stats`, che l'app serve con `sentira_core.ai_usage.usage_stats(db, PRICING, mesi=…, colonna_data=…)`; cambio `AI_USD_TO_EUR` (default 0.86) |
+| `sentira-core/tutorial` | per le demo: `<TestataDemo passi chiave ripristino>` nella prop `testata` del `Guscio` (avviso, tutorial che si propone la prima volta, ripristino con `POST /api/demo/ripristina`) e `<Tutorial>` da solo. Un `Passo` illumina un elemento (`dove`) e con `fatto` aspetta che l'utente lo faccia davvero. Lo sfondo del tutorial sta sopra i dialog: ciò che si illumina va in pagina, non in un `Dialog` |
 | `sentira-core/stili.css` | `@theme inline` (token → utility, comprese sidebar e grafici), `tw-animate-css`, `@layer base`, le classi usate dai componenti, il tema Sentira di default (rame su grafite, scuro e chiaro) e le decorazioni comuni (`card-copper-top`, grana, `seg`…) |
 
 Nell'app, una volta:
@@ -446,7 +447,8 @@ algoritmo JWT fisso, niente URL con segreti nei log, niente menzioni Discord), `
 (etichette delle funzioni per intero, barra più corta), `v14` a `1.9.0` (il `Guscio` delle
 pagine protette, il tema Sentira e le decorazioni in `stili.css`, lo sfondo del `Login`:
 le app tolgono `AppSidebar`, `CockpitHeader`, `ParticlesCanvas` e i token copiati;
-`titoloSezione` diventa `voceAttiva`, `MobileBottomNav` e `ThemeToggle` non si esportano più).
+`titoloSezione` diventa `voceAttiva`, `MobileBottomNav` e `ThemeToggle` non si esportano più), `v15` a `1.10.0`
+(`sentira-core/tutorial`: il giro guidato delle demo, nato in DDS Desk, con i passi «tocca a te»).
 Confronto, criteri di ammissione e passaggi di aggiornamento:
 [migrazione v5](docs/migrazione-v5.md).
 
