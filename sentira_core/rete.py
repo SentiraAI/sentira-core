@@ -9,6 +9,7 @@ viene fermato prima di partire, non solo scoperto all'arrivo.
 
 import ipaddress
 import socket
+import zlib
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlparse
 
@@ -51,14 +52,34 @@ class Scaricato:
             return self.contenuto.decode("utf-8", errors="replace")
 
 
+def _corpo(risposta: httpx.Response, max_byte: int) -> bytes:
+    """Il corpo, decompresso qui e mai oltre `max_byte`: httpx espande ogni pezzo
+    per intero prima di darlo, e pochi KB ostili possono diventare gigabyte."""
+    codifica = risposta.headers.get("content-encoding", "").strip().lower()
+    if codifica not in ("", "identity", "gzip", "x-gzip", "deflate"):
+        raise httpx.DecodingError(f"codifica non accettata: {codifica[:40]}", request=risposta.request)
+    espandi = None if codifica in ("", "identity") else zlib.decompressobj(zlib.MAX_WBITS | 32)
+    corpo = bytearray()
+    try:
+        for pezzo in risposta.iter_raw():
+            corpo += espandi.decompress(pezzo, max_byte - len(corpo)) if espandi else pezzo
+            if len(corpo) >= max_byte:
+                break
+    except zlib.error as e:
+        raise httpx.DecodingError(str(e), request=risposta.request) from e
+    return bytes(corpo[:max_byte])
+
+
 def scarica(url: str, *, timeout: float = 15, max_byte: int = 5_000_000,
             user_agent: str = UA, max_redirect: int = 10) -> Scaricato:
     """Scarica `url` seguendo i redirect uno per uno, ognuno controllato.
 
     ValueError se una destinazione non è pubblica o i redirect sono troppi;
-    httpx.HTTPError per rete e stati 4xx/5xx. Il corpo si ferma a `max_byte`:
-    una pagina enorme o infinita non riempie la memoria."""
-    with httpx.Client(headers={"User-Agent": user_agent}, timeout=timeout) as client:
+    httpx.HTTPError per rete, stati 4xx/5xx e corpi compressi male. Il corpo si
+    ferma a `max_byte`, contati da decompresso: una pagina enorme, infinita o
+    compressa apposta non riempie la memoria."""
+    with httpx.Client(headers={"User-Agent": user_agent, "Accept-Encoding": "gzip"},
+                      timeout=timeout) as client:
         for _ in range(max_redirect + 1):
             controlla(url)
             with client.stream("GET", url) as r:
@@ -66,12 +87,8 @@ def scarica(url: str, *, timeout: float = 15, max_byte: int = 5_000_000,
                     url = urljoin(str(r.url), r.headers["location"])
                     continue
                 r.raise_for_status()
-                corpo = bytearray()
-                for pezzo in r.iter_bytes():
-                    corpo += pezzo
-                    if len(corpo) >= max_byte:
-                        break
+                corpo = _corpo(r, max_byte)
                 return Scaricato(str(r.url),
                                  r.headers.get("content-type", "").split(";")[0].strip(),
-                                 bytes(corpo[:max_byte]), r.charset_encoding or "utf-8")
+                                 corpo, r.charset_encoding or "utf-8")
     raise ValueError("troppi redirect")

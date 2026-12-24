@@ -1,5 +1,8 @@
 """Risposte strutturate dell'AI, serie temporali, download da URL esterni."""
 
+import gzip
+import tracemalloc
+import zlib
 from datetime import date, datetime
 from types import SimpleNamespace
 
@@ -160,7 +163,7 @@ def test_scarica_segue_i_redirect_e_limita_il_corpo(monkeypatch):
         if req.url.path == "/a":
             return httpx.Response(301, headers={"location": "/b"})
         return httpx.Response(200, headers={"content-type": "text/html; charset=iso-8859-1"},
-                              content="perché".encode("latin-1") * 10)
+                              stream=httpx.ByteStream("perché".encode("latin-1") * 10))
     _finto_client(monkeypatch, gestore)
     p = rete.scarica("https://x.example/a", max_byte=8)
     assert p.url == "https://x.example/b"
@@ -181,3 +184,46 @@ def test_scarica_troppi_redirect(monkeypatch):
     with pytest.raises(ValueError, match="troppi redirect"):
         rete.scarica("https://x.example/", max_redirect=2)
 
+
+
+def _gzip(dati: bytes, volte: int = 1) -> bytes:
+    for _ in range(volte):
+        dati = gzip.compress(dati)
+    return dati
+
+
+@pytest.mark.parametrize("volte", [1, 2])
+def test_scarica_non_espande_un_corpo_compresso_oltre_il_tetto(monkeypatch, volte):
+    """Pochi KB che diventano 200 MB: la memoria resta nell'ordine di `max_byte`."""
+    monkeypatch.setattr(rete.socket, "getaddrinfo", _getaddrinfo("8.8.8.8"))
+    bomba = _gzip(bytes(200_000_000), volte)
+    _finto_client(monkeypatch, lambda req: httpx.Response(
+        200, headers={"content-encoding": ", ".join(["gzip"] * volte)}, stream=httpx.ByteStream(bomba)))
+    tracemalloc.start()
+    try:
+        if volte == 1:
+            assert len(rete.scarica("https://x.example/", max_byte=1_000_000).contenuto) == 1_000_000
+        else:  # codifiche in fila: nessun sito onesto le usa
+            with pytest.raises(httpx.HTTPError):
+                rete.scarica("https://x.example/", max_byte=1_000_000)
+        assert tracemalloc.get_traced_memory()[1] < 10_000_000
+    finally:
+        tracemalloc.stop()
+
+
+@pytest.mark.parametrize("codifica, corpo", [
+    ("gzip", gzip.compress("però".encode())), ("deflate", zlib.compress("però".encode())),
+    ("identity", "però".encode()), ("", "però".encode())])
+def test_scarica_legge_i_corpi_compressi_normali(monkeypatch, codifica, corpo):
+    monkeypatch.setattr(rete.socket, "getaddrinfo", _getaddrinfo("8.8.8.8"))
+    _finto_client(monkeypatch, lambda req: httpx.Response(
+        200, headers={"content-encoding": codifica} if codifica else {}, stream=httpx.ByteStream(corpo)))
+    assert rete.scarica("https://x.example/").testo == "però"
+
+
+def test_scarica_corpo_compresso_rotto_e_httperror(monkeypatch):
+    monkeypatch.setattr(rete.socket, "getaddrinfo", _getaddrinfo("8.8.8.8"))
+    _finto_client(monkeypatch, lambda req: httpx.Response(
+        200, headers={"content-encoding": "gzip"}, stream=httpx.ByteStream(b"non sono gzip")))
+    with pytest.raises(httpx.HTTPError):
+        rete.scarica("https://x.example/")

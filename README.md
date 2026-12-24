@@ -452,7 +452,8 @@ le app tolgono `AppSidebar`, `CockpitHeader`, `ParticlesCanvas` e i token copiat
 `titoloSezione` diventa `voceAttiva`, `MobileBottomNav` e `ThemeToggle` non si esportano più), `v15` a `1.10.0`
 (`sentira-core/tutorial`: il giro guidato delle demo, nato in DDS Desk, con i passi «tocca a te»), `v16` a `1.11.0`
 (`sentira-core/elenco`: ricerca, filtri e pagine per gli elenchi lunghi), `v17` a `1.11.1`
-(`AuthGuard`: al login va solo chi il server dice fuori; rete giù o ricaricamento mostrano «Riprova»).
+(`AuthGuard`: al login va solo chi il server dice fuori; rete giù o ricaricamento mostrano «Riprova»), `v18` a `1.11.2`
+(`rete.scarica`: il tetto vale sul corpo decompresso, le codifiche in fila si rifiutano).
 Confronto, criteri di ammissione e passaggi di aggiornamento:
 [migrazione v5](docs/migrazione-v5.md).
 
