@@ -108,6 +108,21 @@ class Campi(BaseModel):
         return _una_riga(testo) if testo else testo
 
 
+class Letto(BaseModel):
+    """L'email come la persona l'ha letta, prima delle sue correzioni. Se intanto è cambiata
+    non si salva e non parte: la correzione di un altro sparirebbe senza che nessuno la veda.
+    Senza limiti di lunghezza: si confronta soltanto."""
+    oggetto: str | None = None
+    corpo: str | None = None
+    email: str | None = None
+    cc: str | None = None
+    avviso: str | None = None   # una voce con un avviso che non è questo non parte
+
+
+class ModificaIn(Campi):
+    letto: Letto | None = None
+
+
 class Decisione(BaseModel):
     motivo: str | None = Field(None, max_length=1000)
     giorni: int = Field(7, ge=1, le=365)
@@ -117,13 +132,14 @@ class DecisioneIn(Decisione):
     # Ciò che la persona ha davanti quando approva: parte quello, non un testo salvato
     # nel frattempo da un'altra scheda.
     campi: Campi | None = None
-    avviso: str | None = None   # quello che ha letto: se ce n'è uno nuovo non parte
+    letto: Letto | None = None
 
 
 class InsiemeIn(Decisione):
     ids: list[str] = Field(min_length=1, max_length=500)
     azione: Azione
     campi: dict[str, Campi] = Field({}, max_length=500)   # per id, come in DecisioneIn
+    letto: dict[str, Letto] = Field({}, max_length=500)
 
 
 @dataclass
@@ -176,20 +192,27 @@ def crea_posta(*, elenco: Callable, conta: Callable, leggi: Callable, modifica: 
             raise HTTPException(404, "Email non trovata")
         return _completa(voce)
 
-    def _salva(voce: Voce, campi: Campi) -> None:
+    def _salva(voce: Voce, campi: Campi | None, letto: Letto | None) -> None:
         nuovi = {}
-        for nome, valore in campi.model_dump(exclude_none=True).items():
+        for nome in Campi.model_fields:
             prima = getattr(voce, nome) or ""
+            pulito = prima if nome == "corpo" else _una_riga(prima)
+            visto = getattr(letto, nome, None)
+            if visto is not None and (visto if nome == "corpo" else _una_riga(visto)) != pulito:
+                raise HTTPException(409, CAMBIATA)
+            valore = getattr(campi, nome, None)
+            if valore is None:
+                continue
             if nome in voce.modificabili:
                 if valore != prima:
                     nuovi[nome] = valore
-            elif valore != (prima if nome == "corpo" else _una_riga(prima)):
+            elif valore != pulito:
                 raise HTTPException(409, CAMBIATA)
         if nuovi:
             modifica(voce.id, nuovi)
 
     def _esegui(azione: Azione, id: str, d: Decisione, nome: str | None, *,
-                campi: Campi | None = None, avviso: str | None = None,
+                campi: Campi | None = None, letto: Letto | None = None,
                 in_massa: bool = False) -> Voce:
         if azione not in ("approva", "scarta", *facoltative):
             raise HTTPException(404, "Azione non disponibile")
@@ -207,10 +230,9 @@ def crea_posta(*, elenco: Callable, conta: Callable, leggi: Callable, modifica: 
             else:
                 if in_massa and voce.avviso:   # in massa il testo non si vede
                     raise HTTPException(409, "Ha un avviso: aprila e controllala prima di inviarla")
-                if voce.avviso and voce.avviso != avviso:
+                if voce.avviso and voce.avviso != (letto and letto.avviso):
                     raise HTTPException(409, "C'è un avviso da leggere: ricarica la pagina")
-                if campi:
-                    _salva(voce, campi)
+                _salva(voce, campi, letto)
                 approva(id, nome)
             dopo = _voce(id)
         if azione == "approva" and dopo.stato != "inviata":
@@ -240,7 +262,8 @@ def crea_posta(*, elenco: Callable, conta: Callable, leggi: Callable, modifica: 
         ids = list(dict.fromkeys(body.ids))
         for i, id in enumerate(ids):
             try:
-                dopo = _esegui(body.azione, id, body, nome, campi=body.campi.get(id), in_massa=True)
+                dopo = _esegui(body.azione, id, body, nome, campi=body.campi.get(id),
+                               letto=body.letto.get(id), in_massa=True)
                 fatte += 1
                 if approva_ora and dopo.errore:   # partita, ma non a tutti
                     fallite.append({"id": id, "errore": dopo.errore})
@@ -261,9 +284,9 @@ def crea_posta(*, elenco: Callable, conta: Callable, leggi: Callable, modifica: 
         return _voce(id)
 
     @router.patch("/{id}", dependencies=[chi_decide])
-    def modifica_voce(id: str, campi: Campi) -> Voce:
+    def modifica_voce(id: str, body: ModificaIn) -> Voce:
         with _uno_alla_volta():
-            _salva(_voce(id), campi)
+            _salva(_voce(id), body, body.letto)
             return _voce(id)
 
     # Un'eccezione che non è HTTPException risale: errorreport la segnala, al client
@@ -272,6 +295,6 @@ def crea_posta(*, elenco: Callable, conta: Callable, leggi: Callable, modifica: 
     def decidi(id: str, azione: Azione, body: DecisioneIn | None = None,
                nome: Any = chi_decide) -> Voce:
         body = body or DecisioneIn()
-        return _esegui(azione, id, body, nome, campi=body.campi, avviso=body.avviso)
+        return _esegui(azione, id, body, nome, campi=body.campi, letto=body.letto)
 
     return Posta(router=router)

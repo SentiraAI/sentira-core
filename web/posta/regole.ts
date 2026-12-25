@@ -28,8 +28,36 @@ export interface Voce {
   extra: Record<string, unknown>;
 }
 
+/** Le correzioni non salvate di un'email. `base`: per ogni campo toccato, il testo da cui si è
+ *  partiti. L'elenco si rilegge da solo e il testo nuovo resterebbe coperto da ciò che si scrive. */
+export interface Modifiche { id: string; campi: Campi; base: Campi }
+
+/** `modifiche` con `campo` cambiato in `valore`. */
+export function scrivi(voce: Voce, modifiche: Modifiche | null, campo: Campo, valore: string): Modifiche {
+  const { campi, base } = modifiche?.id === voce.id ? modifiche : { campi: {}, base: {} };
+  const vero = voce[campo] ?? "";
+  // finché a schermo c'è il testo vero, è quello che si sta leggendo
+  const partenza = campi[campo] === undefined || campi[campo] === vero ? vero : base[campo];
+  return { id: voce.id, campi: { ...campi, [campo]: valore }, base: { ...base, [campo]: partenza } };
+}
+
+/** L'email com'è stata letta: il server non la salva e non la invia se nel frattempo è cambiata. */
+export function letta(voce: Voce, modifiche: Modifiche | null): Required<Campi> & { avviso: string | null } {
+  const toccati = Object.keys(daSalvare(voce, scritti(voce, modifiche))) as Campo[];
+  const partenza = Object.fromEntries(toccati.map((c) => [c, modifiche?.base[c]]));
+  return { ...aSchermo(voce, partenza), avviso: voce.avviso };
+}
+
+/** Dopo un salvataggio: niente, oppure ciò che si è scritto nel frattempo, a partire dal salvato. */
+export function dopoSalvataggio(ora: Modifiche | null, inviate: Modifiche | null, salvata: Voce): Modifiche | null {
+  if (!ora || ora === inviate) return null;
+  if (ora.id !== salvata.id) return ora;
+  const base = Object.fromEntries(Object.keys(inviate?.campi ?? {}).map((c) => [c, salvata[c as Campo] ?? ""]));
+  return { ...ora, base: { ...ora.base, ...base } };
+}
+
 /** Ciò che si sta scrivendo su questa email. Dove non si può più modificare vale il testo vero. */
-export function scritti(voce: Voce, modifiche: { id: string; campi: Campi } | null): Campi {
+export function scritti(voce: Voce, modifiche: Modifiche | null): Campi {
   if (modifiche?.id !== voce.id) return {};
   return Object.fromEntries(Object.entries(modifiche.campi).filter(([c]) => voce.modificabili.includes(c as Campo)));
 }
@@ -41,8 +69,7 @@ export function daSalvare(voce: Voce, campi: Campi): Campi {
   );
 }
 
-/** L'email come si legge a schermo, campi fissi compresi: è ciò che si approva, e il server
- *  non la fa partire se nel frattempo è cambiata. */
+/** L'email come si legge a schermo, campi fissi compresi: è ciò che si approva. */
 export function aSchermo(voce: Voce, campi: Campi): Required<Campi> {
   const testo = (c: Campo) => campi[c] ?? voce[c] ?? "";
   return { oggetto: testo("oggetto"), corpo: testo("corpo"), email: testo("email"), cc: testo("cc") };

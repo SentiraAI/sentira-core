@@ -19,8 +19,8 @@ import { Textarea } from "../ui/textarea";
 import { cn } from "../ui/utils";
 import { Dettaglio, Rimanda, type Editor } from "./Dettaglio";
 import {
-  altraPagina, aSchermo, azioniComuni, daSalvare, destinatari, esitoIgnoto, scritti, vicina,
-  type Azione, type Campi, type Campo, type Stato, type Voce,
+  altraPagina, aSchermo, azioniComuni, daSalvare, destinatari, dopoSalvataggio, esitoIgnoto, letta, scritti, scrivi, vicina,
+  type Azione, type Campo, type Modifiche, type Stato, type Voce,
 } from "./regole";
 
 const API = "/api/posta";
@@ -116,7 +116,7 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
   const [cerca, setCerca] = useState("");
   const [limite, setLimite] = useState(PASSO);
   const [aperta, setAperta] = useState<Voce | null>(null);
-  const [modifiche, setModifiche] = useState<{ id: string; campi: Campi } | null>(null);
+  const [modifiche, setModifiche] = useState<Modifiche | null>(null);
   const [scelte, setScelte] = useState<Set<string>>(new Set());
   const [occupato, setOccupato] = useState<Azione | "salva" | null>(null);
   // le email di cui si sta decidendo: finché non c'è l'esito non ci si scrive
@@ -208,8 +208,8 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
   const scriviCampo = (campo: Campo, valore: string) => {
     // un editor può rispondere tardi (una riscrittura), quando a schermo c'è già un'altra email
     if (!voce || aSchermoOra.current !== voce.id) return;
-    setAperta(voce);
-    setModifiche((m) => ({ id: voce.id, campi: { ...(m?.id === voce.id ? m.campi : {}), [campo]: valore } }));
+    setAperta((a) => a ?? voce);
+    setModifiche((m) => scrivi(voce, m, campo, valore));
   };
 
   /** La voce com'è adesso sul server, nell'elenco e nel dettaglio. */
@@ -232,10 +232,10 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
 
   const salva = async () => {
     if (!voce || !sporca) return;
-    const res = await createClient().patch(`${API}/${encodeURIComponent(voce.id)}`, cambiati);
-    sostituisci(await res.json());
-    // solo ciò che è stato salvato: nel frattempo si può aver scritto altro
-    setModifiche((m) => (m === modifiche ? null : m));
+    const res = await createClient().patch(`${API}/${encodeURIComponent(voce.id)}`, { ...cambiati, letto: letta(voce, modifiche) });
+    const salvata: Voce = await res.json();
+    sostituisci(salvata);
+    setModifiche((m) => dopoSalvataggio(m, modifiche, salvata));
     rileggi(); // un elenco chiesto prima del salvataggio arriverebbe col testo vecchio
   };
 
@@ -246,6 +246,7 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
       toast.success("Modifiche salvate");
     } catch (e) {
       toast.error(messaggio(e, "Modifiche non salvate"));
+      aggiorna(voce?.id); // può essere cambiata: si rivede com'è adesso
     } finally {
       setOccupato(null);
     }
@@ -257,7 +258,7 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
     setBloccate([v.id]);
     try {
       const dopo = await postJson<Voce>(`${API}/${encodeURIComponent(v.id)}/${azione}`,
-        azione === "approva" ? { campi: aSchermo(v, scritti(v, modifiche)), avviso: v.avviso } : corpo);
+        azione === "approva" ? { campi: aSchermo(v, scritti(v, modifiche)), letto: letta(v, modifiche) } : corpo);
       // partita, ma non a tutti: è l'app a dirlo in `errore`
       if (azione === "approva" && dopo.errore) toast.warning(dopo.errore, { duration: 15000 });
       else toast.success(azione === "approva" ? `Email inviata a ${v.destinatario}` : FATTO[azione][0]);
@@ -288,7 +289,10 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
       try {
         const r = await postJson<{ fatte: number; fallite: { id: string; errore: string }[] }>(`${API}/insieme`,
           { ...corpo, azione, ids: gruppo.map((v) => v.id),
-            ...(azione === "approva" && { campi: Object.fromEntries(gruppo.map((v) => [v.id, aSchermo(v, scritti(v, modifiche))])) }) });
+            ...(azione === "approva" && {
+              campi: Object.fromEntries(gruppo.map((v) => [v.id, aSchermo(v, scritti(v, modifiche))])),
+              letto: Object.fromEntries(gruppo.map((v) => [v.id, letta(v, modifiche)])),
+            }) });
         fatte += r.fatte;
         const no = new Set(r.fallite.map((f) => f.id));
         for (const v of gruppo) if (!no.has(v.id)) riuscite.add(v.id);

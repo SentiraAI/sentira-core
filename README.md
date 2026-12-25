@@ -229,8 +229,11 @@ Le firme delle funzioni sono in cima al modulo. Dicono di no con
   502 o 504: Cloudflare ne sostituisce il testo.
 - `voce.errore` e i `detail` si leggono a schermo: scritti dall'app, mai il testo grezzo di
   SMTP o Resend.
-- Parte solo ciò che la persona ha letto: `modifica` riceve i campi modificabili cambiati a
-  schermo; se è cambiato uno fisso, o c'è un avviso nuovo, l'email non parte.
+- Si salva e parte solo ciò che la persona ha letto. La pagina manda `campi` (il testo a
+  schermo) e `letto` (l'email da cui è partita, avviso compreso): se intanto un'altra scheda
+  o un job ha cambiato un campo qualsiasi, o c'è un avviso nuovo, è un 409 e `modifica` e
+  `approva` non vengono chiamate. Senza `letto` (una chiamata senza la pagina) i campi non
+  si confrontano, ma una voce con `avviso` non parte.
 - Le bozze stiano entro i limiti di `Campi` (oggetto 500 caratteri, indirizzi 2000, testo
   100.000): oltre, non si approvano. Un a capo nell'oggetto o in un indirizzo diventa uno spazio.
 - In massa una voce con `avviso` non parte: va aperta e letta.

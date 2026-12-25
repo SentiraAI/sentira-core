@@ -1,7 +1,9 @@
 // node --test tests/posta.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { altraPagina, aSchermo, azioniComuni, daSalvare, destinatari, esitoIgnoto, scritti, vicina, type Voce } from "../web/posta/regole.ts";
+import {
+  altraPagina, aSchermo, azioniComuni, daSalvare, destinatari, dopoSalvataggio, esitoIgnoto, letta, scritti, scrivi, vicina, type Voce,
+} from "../web/posta/regole.ts";
 
 const voce = (id: string, altro: Partial<Voce> = {}) => ({
   id, destinatario: `Cliente ${id}`, oggetto: "Ciao", corpo: "Testo", email: "a@b.it", cc: null,
@@ -18,11 +20,36 @@ test("si approva l'email intera, campi fissi compresi", () => {
 });
 
 test("ciò che si scriveva non copre un'email diventata di sola lettura, né un'altra", () => {
-  const modifiche = { id: "1", campi: { corpo: "Mio", oggetto: "Mio" } };
+  const modifiche = { id: "1", campi: { corpo: "Mio", oggetto: "Mio" }, base: {} };
   assert.deepEqual(scritti(voce("1"), modifiche), { corpo: "Mio" });
   assert.deepEqual(scritti(voce("1", { modificabili: [] }), modifiche), {});
   assert.deepEqual(scritti(voce("2"), modifiche), {});
   assert.deepEqual(scritti(voce("1"), null), {});
+});
+
+test("ciò che si è letto è il testo da cui si è partiti, anche se l'elenco si rilegge", () => {
+  let m = scrivi(voce("1"), null, "corpo", "Mio");
+  m = scrivi(voce("1"), m, "corpo", "Mio testo");
+  assert.deepEqual(letta(voce("1", { avviso: "Occhio" }), m), { oggetto: "Ciao", corpo: "Testo", email: "a@b.it", cc: "", avviso: "Occhio" });
+  const riletta = voce("1", { corpo: "Di un altro", oggetto: "Nuovo" });
+  m = scrivi(riletta, m, "corpo", "Mio testo!");
+  assert.equal(letta(riletta, m).corpo, "Testo"); // coperto da ciò che si scrive: non l'ha letto
+  assert.equal(letta(riletta, m).oggetto, "Nuovo"); // questo a schermo si vede
+  // riportato al testo vero, si riparte da quello
+  m = scrivi(riletta, m, "corpo", "Di un altro");
+  assert.equal(letta(riletta, m).corpo, "Di un altro");
+  assert.equal(letta(riletta, scrivi(riletta, m, "corpo", "Ancora")).corpo, "Di un altro");
+  assert.equal(letta(voce("2"), m).corpo, "Testo");
+});
+
+test("ciò che si scrive durante un salvataggio riparte dal testo salvato", () => {
+  const inviate = scrivi(voce("1"), null, "corpo", "Uno");
+  const salvata = voce("1", { corpo: "Uno" });
+  assert.equal(dopoSalvataggio(inviate, inviate, salvata), null);
+  const ora = scrivi(voce("1"), inviate, "corpo", "Uno e due");
+  assert.equal(letta(salvata, dopoSalvataggio(ora, inviate, salvata)).corpo, "Uno");
+  const altra = scrivi(voce("2"), null, "corpo", "X");
+  assert.equal(dopoSalvataggio(altra, inviate, salvata), altra);
 });
 
 test("non si sa se è partita solo quando la risposta non è dell'app", () => {

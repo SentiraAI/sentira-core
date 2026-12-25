@@ -184,11 +184,42 @@ def test_non_parte_se_cio_che_si_e_letto_e_cambiato(campo):
 
 def test_un_avviso_nuovo_ferma_l_invio():
     p = _app([_voce(avviso="Controlla il nome")])
-    for letto in ({}, {"avviso": "Un altro"}):
+    for letto in ({}, {"letto": {"corpo": "Testo"}}, {"letto": {"avviso": "Un altro"}}):
         r = p.client.post("/api/posta/1/approva", json=letto)
         assert r.status_code == 409 and "avviso da leggere" in r.json()["detail"]
     assert p.chiamate == []
-    assert p.client.post("/api/posta/1/approva", json={"avviso": "Controlla il nome"}).status_code == 200
+    r = p.client.post("/api/posta/1/approva", json={"letto": {"avviso": "Controlla il nome"}})
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize("cambiato", ["oggetto", "corpo", "email", "cc"])
+@pytest.mark.parametrize("corretto", ["oggetto", "corpo"])
+def test_la_correzione_di_un_altro_non_si_perde(corretto, cambiato):
+    """Fra la lettura e il clic un'altra scheda ha salvato `cambiato`; la persona ha corretto `corretto`."""
+    letto = {"oggetto": "Ciao", "corpo": "Testo", "email": "a@b.it", "cc": ""}
+    campi = {**letto, corretto: "Mio"}
+    p = _app([_voce(modificabili=["oggetto", "corpo", "email", "cc"], **{cambiato: "di@altri.it"})])
+    for metodo, url, corpo in [
+            ("POST", "/api/posta/1/approva", {"campi": campi, "letto": letto}),
+            ("POST", "/api/posta/1/approva", {"letto": letto}),
+            ("PATCH", "/api/posta/1", {corretto: "Mio", "letto": letto}),
+            ("POST", "/api/posta/insieme",
+             {"ids": ["1"], "azione": "approva", "campi": {"1": campi}, "letto": {"1": letto}})]:
+        r = p.client.request(metodo, url, json=corpo)
+        assert "è cambiata nel frattempo" in r.text
+        assert r.status_code == (200 if url.endswith("insieme") else 409)
+    assert p.chiamate == [] and getattr(p.voci["1"], cambiato) == "di@altri.it"
+
+
+def test_se_nessuno_l_ha_toccata_si_salva_e_parte():
+    lunga = "x" * 600   # oltre il limite di Campi: si deve poter accorciare
+    p = _app([_voce("1", oggetto=lunga), _voce("2", oggetto="Prima\nseconda", modificabili=["corpo"])])
+    letto = {"oggetto": lunga, "corpo": "Testo", "email": "a@b.it", "cc": ""}
+    assert p.client.patch("/api/posta/1", json={"oggetto": "Corto", "letto": letto}).status_code == 200
+    assert p.chiamate == [("modifica", "1", {"oggetto": "Corto"})]
+    r = p.client.post("/api/posta/2/approva", json={
+        "campi": {"corpo": "Mio"}, "letto": {**letto, "oggetto": "Prima\nseconda"}})
+    assert r.status_code == 200 and p.chiamate[-1] == ("approva", "2", None, "Mio")
 
 
 def test_in_massa_ogni_email_parte_col_suo_testo():
