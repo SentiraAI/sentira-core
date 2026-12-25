@@ -25,7 +25,9 @@ def sito(tmp_path):
     (static / "_next" / "a.js").write_text("js")
     (static / "aziende").mkdir()
     (static / "aziende" / "index.html").write_text("aziende")
+    (static / "aziende" / "nuova.html").write_text("nuova azienda")
     (tmp_path / "app.db").write_text("SEGRETO")
+    (static / "fuori.html").symlink_to(tmp_path / "app.db")
     app = FastAPI()
     app.get("/api/health")(lambda: {"status": "ok"})
     monta_frontend(app, str(static))
@@ -35,6 +37,9 @@ def sito(tmp_path):
 @pytest.mark.parametrize("percorso,stato,corpo", [
     ("/", 200, "indice"), ("/stats", 200, "statistiche"), ("/aziende", 200, "aziende"),
     ("/_next/a.js", 200, "js"), ("/inesistente", 404, "non trovata"),
+    # barra finale: segnalibri e link scritti a mano
+    ("/stats/", 200, "statistiche"), ("/aziende/", 200, "aziende"),
+    ("/aziende/nuova/", 200, "nuova azienda"), ("/inesistente/", 404, "non trovata"),
 ])
 def test_frontend_risolve_le_pagine(sito, percorso, stato, corpo):
     r = sito.get(percorso)
@@ -42,7 +47,9 @@ def test_frontend_risolve_le_pagine(sito, percorso, stato, corpo):
 
 
 @pytest.mark.parametrize("percorso", ["/%2e%2e/app.db", "/..%2fapp.db", "/%2e%2e%2fapp.db",
-                                      "/stats/..%2f..%2fapp.db", "/%2e%2e/app", "/%00"])
+                                      "/stats/..%2f..%2fapp.db", "/%2e%2e/app", "/%00",
+                                      "/%2e%2e/", "/..%2f", "/%2e%2e/app.db/", "/%00/",
+                                      "/fuori", "/fuori/", "/fuori.html/"])
 def test_frontend_non_esce_dalla_cartella(sito, percorso):
     r = sito.get(percorso)
     assert r.status_code == 404 and "SEGRETO" not in r.text

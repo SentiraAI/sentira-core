@@ -101,7 +101,7 @@ def monta_frontend(app: FastAPI, cartella: str | None = None) -> None:
 
     @app.api_route("/{percorso:path}", methods=["GET", "HEAD"], include_in_schema=False)
     async def frontend(percorso: str):
-        pulito = percorso.lstrip("/")
+        pulito = percorso.strip("/")
         if pulito == "api" or pulito.startswith(("api/", "_next/")):
             raise HTTPException(404)
         if pulito and _dentro(radice, pulito) is None:
