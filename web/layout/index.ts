@@ -9,4 +9,4 @@ export { Login } from "./Login";
 export { NotFound } from "./NotFound";
 export { Providers } from "./Providers";
 export { voceAttiva, type NavItem } from "./nav";
-export { useConteggio } from "./useConteggio";
+export { aggiornaConteggi, useConteggio } from "./useConteggio";

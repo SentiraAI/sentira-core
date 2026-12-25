@@ -1,12 +1,13 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
-import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Mail, Search, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, createClient, getJson, messaggio, postJson } from "../api/cliente";
 import { dataRelativa, plurale } from "../formato";
 import { Intestazione } from "../layout/Intestazione";
+import { aggiornaConteggi } from "../layout/useConteggio";
 import { Conferma } from "../ui/Conferma";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -17,7 +18,10 @@ import { EmptyState, ErrorState, LoadingState } from "../ui/stati";
 import { Textarea } from "../ui/textarea";
 import { cn } from "../ui/utils";
 import { Dettaglio, Rimanda, type Editor } from "./Dettaglio";
-import { aSchermo, azioniComuni, daSalvare, nomi, vicina, type Azione, type Campi, type Campo, type Stato, type Voce } from "./regole";
+import {
+  altraPagina, aSchermo, azioniComuni, daSalvare, destinatari, esitoIgnoto, scritti, vicina,
+  type Azione, type Campi, type Campo, type Stato, type Voce,
+} from "./regole";
 
 const API = "/api/posta";
 const PASSO = 50;
@@ -41,12 +45,11 @@ const FATTO: Record<Azione, [una: string, uno: string, molte: string]> = {
   ripristina: ["Email di nuovo da approvare", "email di nuovo da approvare", "email di nuovo da approvare"],
 };
 
-/** Un 500 arriva come «Internal Server Error»: a chi legge non dice niente. */
-const errore = (e: unknown) => (e instanceof ApiError && e.status === 500 ? "Qualcosa non ha funzionato. Riprova fra poco" : messaggio(e, "Operazione non riuscita"));
-
-/** La risposta si è persa per strada: l'email può essere partita lo stesso. */
-const esitoIgnoto = (e: unknown) => e instanceof ApiError && [0, 504, 524].includes(e.status);
-const INCERTO = "Il server non ha risposto: guarda fra le inviate prima di riprovare";
+function perche(e: unknown, azione: Azione): string {
+  if (azione === "approva" && esitoIgnoto(e instanceof ApiError ? e.status : null))
+    return "Non so se l'email è partita: guarda fra le inviate prima di riprovare";
+  return messaggio(e, "Operazione non riuscita");
+}
 
 const LARGO = "(min-width: 1024px)"; // `lg`: elenco e dettaglio affiancati
 const useLargo = () => useSyncExternalStore(
@@ -69,7 +72,7 @@ function useElenco(stato: Stato | null, cerca: string, limite: number) {
     const ctrl = new AbortController();
     getJson<Risposta>(url, { signal: ctrl.signal })
       .then((dati) => { setRisposta({ stato, dati }); setGuasto(null); })
-      .catch((e) => { if ((e as Error).name !== "AbortError") setGuasto({ chiave: `${giro}:${url}`, testo: errore(e) }); });
+      .catch((e) => { if ((e as Error).name !== "AbortError") setGuasto({ chiave: `${giro}:${url}`, testo: messaggio(e, "Riprova fra poco") }); });
     return () => ctrl.abort();
   }, [url, stato, giro]);
 
@@ -104,6 +107,7 @@ export function Posta(props: PostaProps) {
 
 function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps) {
   const idUrl = useSearchParams().get("id");
+  const router = useRouter();
   const largo = useLargo();
   const idMotivo = useId();
   // null finché non si sa in quale scheda sta la voce di ?id=
@@ -115,6 +119,8 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
   const [modifiche, setModifiche] = useState<{ id: string; campi: Campi } | null>(null);
   const [scelte, setScelte] = useState<Set<string>>(new Set());
   const [occupato, setOccupato] = useState<Azione | "salva" | null>(null);
+  // le email di cui si sta decidendo: finché non c'è l'esito non ci si scrive
+  const [bloccate, setBloccate] = useState<string[]>([]);
   const [avanzamento, setAvanzamento] = useState<string | null>(null);
   const [fallite, setFallite] = useState<{ nome: string; errore: string }[]>([]);
   const [inAttesa, setInAttesa] = useState<{ aperto: boolean; poi: () => void }>({ aperto: false, poi: () => {} });
@@ -127,21 +133,28 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
   const righe = dati?.righe ?? [];
   // con lo schermo largo il dettaglio non resta mai vuoto: vale la prima
   const voce = aperta ? (righe.find((r) => r.id === aperta.id) ?? aperta) : largo ? (righe[0] ?? null) : null;
-  const campi = voce && modifiche?.id === voce.id ? modifiche.campi : {};
+  const campi = voce ? scritti(voce, modifiche) : {};
   const cambiati = voce ? daSalvare(voce, campi) : {};
   const sporca = Object.keys(cambiati).length > 0;
   const selezionate = righe.filter((r) => scelte.has(r.id));
   const inMassa = azioniComuni(selezionate);
+  const sporcaScelta = sporca && selezionate.some((v) => v.id === voce?.id);
   const selezionabili = righe.filter((r) => r.azioni.length > 0);
+  const aSchermoOra = useRef(voce?.id);
+  useEffect(() => { aSchermoOra.current = voce?.id; });
 
   useEffect(() => {
     if (!idUrl) return;
     let annullato = false;
     getJson<Voce>(`${API}/${encodeURIComponent(idUrl)}`)
-      .then((v) => { if (!annullato) { setScheda(v.stato); setAperta(v); } })
+      .then((v) => {
+        // `?id=conteggi` risponde, ma non è un'email
+        if (v?.id !== idUrl) throw new ApiError(404, "Email non trovata");
+        if (!annullato) { setScheda(v.stato); setAperta(v); }
+      })
       .catch((e) => {
         if (annullato) return;
-        toast.error(e instanceof ApiError && e.status === 404 ? "L'email del link non c'è più" : errore(e));
+        toast.error(e instanceof ApiError && e.status === 404 ? "L'email del link non c'è più" : messaggio(e, "Impossibile aprire l'email del link"));
         setScheda((s) => s ?? "da_approvare");
       })
       .finally(() => {
@@ -166,16 +179,35 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
     return () => window.removeEventListener("beforeunload", ferma);
   }, [sporca]);
 
-  /** `poi` subito, o dopo aver chiesto se perdere le modifiche. */
-  const prova = (poi: () => void) => (sporca ? setInAttesa({ aperto: true, poi }) : poi());
+  // I link dell'app cambiano pagina senza passare da beforeunload. In cattura, prima di next/link.
+  useEffect(() => {
+    if (!sporca) return;
+    const ferma = (e: MouseEvent) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const link = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+      const verso = altraPagina(link.href, window.location.href);
+      if (!verso) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setInAttesa({ aperto: true, poi: () => { setModifiche(null); router.push(verso); } });
+    };
+    window.addEventListener("click", ferma, true);
+    return () => window.removeEventListener("click", ferma, true);
+  }, [sporca, router]);
+
+  /** `poi` subito, o dopo aver chiesto se perdere le modifiche. A buttarle è `poi`, quando
+   *  riesce: fino ad allora si può sempre tornare indietro. */
+  const prova = (poi: () => void, tocca = sporca) => (tocca ? setInAttesa({ aperto: true, poi }) : poi());
 
   const vaiA = (id: string) => {
     if (id === scheda) return;
-    prova(() => { setScheda(id); setAperta(null); setScelte(new Set()); setFallite([]); setScritto(""); setCerca(""); setLimite(PASSO); });
+    prova(() => { setModifiche(null); setScheda(id); setAperta(null); setScelte(new Set()); setFallite([]); setScritto(""); setCerca(""); setLimite(PASSO); });
   };
 
   const scriviCampo = (campo: Campo, valore: string) => {
-    if (!voce) return;
+    // un editor può rispondere tardi (una riscrittura), quando a schermo c'è già un'altra email
+    if (!voce || aSchermoOra.current !== voce.id) return;
     setAperta(voce);
     setModifiche((m) => ({ id: voce.id, campi: { ...(m?.id === voce.id ? m.campi : {}), [campo]: valore } }));
   };
@@ -186,18 +218,25 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
     setAperta((a) => (a?.id === v.id ? v : a));
   };
 
-  const ricarica = () => {
+  /** Rilegge elenco e contatori, e quella voce anche se dall'elenco è uscita. */
+  const aggiorna = (id?: string) => {
     rileggi();
-    if (!voce) return;
-    setAperta(voce);
-    getJson<Voce>(`${API}/${encodeURIComponent(voce.id)}`).then(sostituisci).catch(() => {});
+    aggiornaConteggi();
+    if (id) getJson<Voce>(`${API}/${encodeURIComponent(id)}`).then(sostituisci).catch(() => {});
+  };
+
+  const ricarica = () => {
+    if (largo && voce) setAperta((a) => a ?? voce);
+    aggiorna(voce?.id);
   };
 
   const salva = async () => {
     if (!voce || !sporca) return;
     const res = await createClient().patch(`${API}/${encodeURIComponent(voce.id)}`, cambiati);
     sostituisci(await res.json());
-    setModifiche(null);
+    // solo ciò che è stato salvato: nel frattempo si può aver scritto altro
+    setModifiche((m) => (m === modifiche ? null : m));
+    rileggi(); // un elenco chiesto prima del salvataggio arriverebbe col testo vecchio
   };
 
   const salvaBozza = async () => {
@@ -206,7 +245,7 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
       await salva();
       toast.success("Modifiche salvate");
     } catch (e) {
-      toast.error(errore(e));
+      toast.error(messaggio(e, "Modifiche non salvate"));
     } finally {
       setOccupato(null);
     }
@@ -215,29 +254,32 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
   const decidi = async (v: Voce, azione: Azione, corpo: Corpo) => {
     setAperta(v);
     setOccupato(azione);
+    setBloccate([v.id]);
     try {
       const dopo = await postJson<Voce>(`${API}/${encodeURIComponent(v.id)}/${azione}`,
-        azione === "approva" ? { campi: aSchermo(v, campi) } : corpo);
+        azione === "approva" ? { campi: aSchermo(v, scritti(v, modifiche)), avviso: v.avviso } : corpo);
       // partita, ma non a tutti: è l'app a dirlo in `errore`
       if (azione === "approva" && dopo.errore) toast.warning(dopo.errore, { duration: 15000 });
       else toast.success(azione === "approva" ? `Email inviata a ${v.destinatario}` : FATTO[azione][0]);
-      setModifiche(null);
-      setMotivo("");
-      setAperta(largo ? vicina(righe, v.id) : null);
+      setModifiche((m) => (m?.id === v.id ? null : m));
+      setAperta((a) => (a?.id === v.id ? (largo ? vicina(righe, v.id) : null) : a));
       cambiaRighe((r) => r.filter((x) => x.id !== v.id));
-      rileggi();
+      aggiorna();
     } catch (e) {
-      toast.error(azione === "approva" && esitoIgnoto(e) ? INCERTO : errore(e), { duration: 10000 });
-      ricarica();
+      toast.error(perche(e, azione), { duration: 10000 });
+      aggiorna(v.id);
     } finally {
       setOccupato(null);
+      setBloccate([]);
     }
   };
 
   const decidiInsieme = async (voci: Voce[], azione: Azione, corpo: Corpo) => {
     setOccupato(azione);
+    setBloccate(voci.map((v) => v.id));
     setFallite([]);
     const perse: typeof fallite = [];
+    const riuscite = new Set<string>();
     let fatte = 0;
     // a gruppi: cento invii in una richiesta sola superano il tempo massimo del proxy
     for (let i = 0; i < voci.length; i += 10) {
@@ -245,11 +287,14 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
       setAvanzamento(`${i} di ${voci.length}`);
       try {
         const r = await postJson<{ fatte: number; fallite: { id: string; errore: string }[] }>(`${API}/insieme`,
-          { ...corpo, azione, ids: gruppo.map((v) => v.id) });
+          { ...corpo, azione, ids: gruppo.map((v) => v.id),
+            ...(azione === "approva" && { campi: Object.fromEntries(gruppo.map((v) => [v.id, aSchermo(v, scritti(v, modifiche))])) }) });
         fatte += r.fatte;
+        const no = new Set(r.fallite.map((f) => f.id));
+        for (const v of gruppo) if (!no.has(v.id)) riuscite.add(v.id);
         perse.push(...r.fallite.map((f) => ({ nome: voci.find((v) => v.id === f.id)?.destinatario ?? f.id, errore: f.errore })));
       } catch (e) {
-        const testo = azione === "approva" && esitoIgnoto(e) ? INCERTO : errore(e);
+        const testo = perche(e, azione);
         perse.push(...gruppo.map((v) => ({ nome: v.destinatario, errore: testo })));
         const resto = voci.length - i - gruppo.length;
         if (resto > 0) perse.push({ nome: plurale(resto, "altra email", "altre email"), errore: "non elaborate, mi sono fermato prima" });
@@ -260,14 +305,18 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
     setFallite(perse);
     setAvanzamento(null);
     setOccupato(null);
-    setMotivo("");
-    setModifiche(null);
-    setScelte(new Set());
-    setAperta(null);
-    rileggi();
+    setBloccate([]);
+    // solo ciò di cui ci si è occupati: su un'altra email si può star scrivendo
+    setModifiche((m) => (m && riuscite.has(m.id) ? null : m));
+    setAperta((a) => (a && riuscite.has(a.id) ? null : a));
+    setScelte((s) => new Set([...s].filter((id) => !voci.some((v) => v.id === id))));
+    aggiorna(voce && voci.some((v) => v.id === voce.id) && !riuscite.has(voce.id) ? voce.id : undefined);
   };
 
-  const chiedi = (azione: "approva" | "scarta", voci: Voce[], massa: boolean) => setDomanda({ aperta: true, azione, voci, massa });
+  const chiedi = (azione: "approva" | "scarta", voci: Voce[], massa: boolean) => {
+    setMotivo(""); // quello scritto per un'altra email
+    setDomanda({ aperta: true, azione, voci, massa });
+  };
   const conferma = () => {
     const corpo = domanda.azione === "scarta" && motivo.trim() ? { motivo: motivo.trim() } : {};
     return domanda.massa ? decidiInsieme(domanda.voci, domanda.azione, corpo) : decidi(domanda.voci[0], domanda.azione, corpo);
@@ -281,10 +330,11 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
   const inviando = domanda.azione === "approva";
   const conAvviso = domanda.massa ? domanda.voci.filter((v) => v.avviso).length : 0;
   const prima = domanda.voci[0];
-  const indirizzo = prima && !domanda.massa ? (aSchermo(prima, campi).email ?? prima.email) : null;
+  const indirizzo = prima && !domanda.massa ? aSchermo(prima, scritti(prima, modifiche)).email : null;
+  const siPerdono = !inviando && sporca && domanda.voci.some((v) => v.id === voce?.id);
 
   const dettaglio = (Titolo?: typeof SheetTitle) => voce && (
-    <Dettaglio voce={voce} campi={campi} sporca={sporca} occupato={occupato} Titolo={Titolo} editor={editor}
+    <Dettaglio voce={voce} campi={campi} sporca={sporca} occupato={occupato} bloccata={bloccate.includes(voce.id)} Titolo={Titolo} editor={editor}
       extra={extra?.(voce, ricarica, salva)} onCampo={scriviCampo} onSalva={salvaBozza}
       onAzione={(a) => (a === "ripristina" ? prova(() => void decidi(voce, a, {})) : chiedi(a, [voce], false))}
       onRimanda={(giorni) => prova(() => void decidi(voce, "rimanda", { giorni }))} />
@@ -348,20 +398,20 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
                     {selezionate.length ? plurale(selezionate.length, "selezionata", "selezionate") : "Seleziona tutte"}
                   </label>
                   {inMassa.includes("approva") && (
-                    <Button variant="outline" disabled={occupato !== null} onClick={() => prova(() => chiedi("approva", selezionate, true))}>
+                    <Button variant="outline" disabled={occupato !== null} onClick={() => chiedi("approva", selezionate, true)}>
                       <Send aria-hidden="true" /> Approva e invia
                     </Button>
                   )}
                   {inMassa.includes("ripristina") && (
-                    <Button variant="outline" disabled={occupato !== null} onClick={() => prova(() => void decidiInsieme(selezionate, "ripristina", {}))}>
+                    <Button variant="outline" disabled={occupato !== null} onClick={() => prova(() => void decidiInsieme(selezionate, "ripristina", {}), sporcaScelta)}>
                       Rimetti da approvare
                     </Button>
                   )}
                   {inMassa.includes("rimanda") && (
-                    <Rimanda disabled={occupato !== null} onScelta={(giorni) => prova(() => void decidiInsieme(selezionate, "rimanda", { giorni }))} />
+                    <Rimanda disabled={occupato !== null} onScelta={(giorni) => prova(() => void decidiInsieme(selezionate, "rimanda", { giorni }), sporcaScelta)} />
                   )}
                   {inMassa.includes("scarta") && (
-                    <Button variant="ghost" disabled={occupato !== null} onClick={() => prova(() => chiedi("scarta", selezionate, true))}>Scarta</Button>
+                    <Button variant="ghost" disabled={occupato !== null} onClick={() => chiedi("scarta", selezionate, true)}>Scarta</Button>
                   )}
                   {avanzamento && <span role="status" className="text-sm text-muted-foreground tabular-nums">{avanzamento}</span>}
                 </div>
@@ -414,22 +464,32 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
             : `${inviando ? "Inviare l'email a" : "Scartare l'email per"} ${prima?.destinatario}?`}
         </span>}
         descrizione={<span className="wrap-anywhere">
-          {domanda.massa && <>{inviando ? "A" : "Per"}: {nomi(domanda.voci)}. </>}
           {inviando && indirizzo && <>All&apos;indirizzo <strong className="text-foreground">{indirizzo}</strong>. </>}
-          {inviando && "Parte subito e non si può annullare."}
-          {inviando && conAvviso > 0 && ` ${conAvviso === 1 ? "Una ha un avviso e non parte" : `${conAvviso} hanno un avviso e non partono`}: vanno aperte e controllate.`}
+          {inviando && `${domanda.massa ? "Partono" : "Parte"} subito e non si può annullare.`}
+          {siPerdono && "Le modifiche non salvate vanno perse."}
         </span>}>
+        {domanda.massa && (
+          <ul aria-label="Destinatari" className="space-y-1 wrap-anywhere">
+            {destinatari(domanda.voci.map((v) => ({ ...v, ...scritti(v, modifiche) })), inviando).map((d, i) => <li key={i}>{d}</li>)}
+          </ul>
+        )}
+        {inviando && conAvviso > 0 && (
+          <p className="text-warning">
+            {conAvviso === 1 ? "Una ha un avviso e non parte: va aperta e controllata." : `${conAvviso} hanno un avviso e non partono: vanno aperte e controllate.`}
+          </p>
+        )}
         {!inviando && (
           <div className="space-y-1.5">
             <Label htmlFor={idMotivo}>Motivo (facoltativo)</Label>
             <Textarea id={idMotivo} value={motivo} maxLength={1000} onChange={(e) => setMotivo(e.target.value)} />
           </div>
         )}
+        {avanzamento && <p role="status" className="text-sm text-muted-foreground tabular-nums">{avanzamento}</p>}
       </Conferma>
 
       <Conferma open={inAttesa.aperto} onOpenChange={(o) => setInAttesa((a) => ({ ...a, aperto: o }))}
         titolo="Hai modifiche non salvate" descrizione="Se continui, ciò che hai cambiato in questa email va perso."
-        etichetta="Continua senza salvare" distruttiva onConferma={() => { setModifiche(null); inAttesa.poi(); }} />
+        etichetta="Continua senza salvare" distruttiva onConferma={() => inAttesa.poi()} />
     </div>
   );
 }

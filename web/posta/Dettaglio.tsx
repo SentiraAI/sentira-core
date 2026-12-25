@@ -85,13 +85,15 @@ function CampoRiga({ nome, valore, modificabile, onCambia, indirizzo }: {
 }
 
 /** Una email per intero e ciò che si può fare. Lo stato (modifiche, richieste) è di <Posta>. */
-export function Dettaglio({ voce, campi, sporca, occupato, onCampo, onSalva, onAzione, onRimanda, editor, extra, Titolo = "h2" }: {
+export function Dettaglio({ voce, campi, sporca, occupato, bloccata, onCampo, onSalva, onAzione, onRimanda, editor, extra, Titolo = "h2" }: {
   voce: Voce;
   /** le modifiche non ancora salvate */
   campi: Campi;
   sporca: boolean;
   /** l'azione in corso, o null */
   occupato: Azione | "salva" | null;
+  /** si sta decidendo di questa email: ciò che si scrivesse adesso andrebbe perso */
+  bloccata: boolean;
   onCampo: (campo: Campo, valore: string) => void;
   onSalva: () => void;
   onAzione: (azione: Exclude<Azione, "rimanda">) => void;
@@ -111,7 +113,7 @@ export function Dettaglio({ voce, campi, sporca, occupato, onCampo, onSalva, onA
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* key: un'altra email riparte dall'alto, e l'editor dell'app riparte da capo */}
-      <div key={voce.id} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+      <fieldset key={voce.id} disabled={bloccata} className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto p-4">
         <div className="space-y-1 pr-10 lg:pr-0">
           <div className="flex flex-wrap items-center gap-2">
             <Titolo className="min-w-0 text-base font-semibold wrap-anywhere">{voce.destinatario}</Titolo>
@@ -167,7 +169,7 @@ export function Dettaglio({ voce, campi, sporca, occupato, onCampo, onSalva, onA
         )}
 
         {extra}
-      </div>
+      </fieldset>
 
       {(voce.azioni.length > 0 || sporca) && (
         <div className="flex flex-wrap items-center gap-2 border-t p-4">

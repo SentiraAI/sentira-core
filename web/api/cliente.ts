@@ -7,15 +7,19 @@
 const BASE = process.env.NEXT_PUBLIC_API_BASE || "";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  status: number;
+
+  constructor(status: number, message: string) {
     super(message);
     this.name = "ApiError";
+    this.status = status;
   }
 }
 
 /** Il backend risponde `{"detail": "..."}` o, se la validazione Pydantic fallisce,
- *  `{"detail": [{"msg": "..."}]}`: all'utente va il testo, non il JSON. */
-function messaggioErrore(status: number, corpo: string): string {
+ *  `{"detail": [{"msg": "..."}]}`: all'utente va il testo, non il JSON. Tutto il resto
+ *  («Internal Server Error», la pagina di un proxy) a chi legge non dice niente. */
+function messaggioErrore(corpo: string): string {
   try {
     const detail = JSON.parse(corpo)?.detail;
     if (typeof detail === "string" && detail) return detail;
@@ -24,11 +28,9 @@ function messaggioErrore(status: number, corpo: string): string {
       if (msg) return msg;
     }
   } catch {
-    // non è JSON: si guarda il testo qui sotto
+    // non è JSON: non l'ha scritto l'app
   }
-  // Una pagina HTML (es. 502 del proxy) non deve finire in un toast.
-  const testo = corpo.trim();
-  return testo && !testo.startsWith("<") && testo.length < 300 ? testo : `Errore ${status}`;
+  return "Qualcosa non ha funzionato. Riprova fra poco";
 }
 
 export async function request(method: string, path: string, init?: RequestInit): Promise<Response> {
@@ -46,7 +48,7 @@ export async function request(method: string, path: string, init?: RequestInit):
   }
   if (!res.ok) {
     const testo = await res.text().catch(() => "");
-    throw new ApiError(res.status, messaggioErrore(res.status, testo));
+    throw new ApiError(res.status, messaggioErrore(testo));
   }
   return res;
 }

@@ -222,10 +222,17 @@ Le firme delle funzioni sono in cima al modulo. Dicono di no con
 `HTTPException(409, "il perché in italiano")`: quel testo arriva a schermo. Da sapere:
 
 - Una decisione alla volta, con lo stato riletto prima di agire: un doppio clic invia una
-  volta sola, la seconda richiesta prende 409. È un lock di processo: un solo worker.
-- `approva` riesce solo se dopo la voce risulta `inviata`; altrimenti è un errore, col testo
-  di `voce.errore`. Una `inviata` con `errore` è partita, ma non a tutti.
-- Con l'approvazione parte il testo che c'era a schermo; `modifica` riceve solo i campi cambiati.
+  volta sola, la seconda richiesta prende 409. È un lock di processo: un solo worker. Chi
+  trova un invio in corso aspetta al massimo 10 secondi, poi 409.
+- `approva` riesce solo se dopo la voce risulta `inviata`; altrimenti è un 409, col testo
+  di `voce.errore`. Una `inviata` con `errore` è partita, ma non a tutti. L'app non sollevi
+  502 o 504: Cloudflare ne sostituisce il testo.
+- `voce.errore` e i `detail` si leggono a schermo: scritti dall'app, mai il testo grezzo di
+  SMTP o Resend.
+- Parte solo ciò che la persona ha letto: `modifica` riceve i campi modificabili cambiati a
+  schermo; se è cambiato uno fisso, o c'è un avviso nuovo, l'email non parte.
+- Le bozze stiano entro i limiti di `Campi` (oggetto 500 caratteri, indirizzi 2000, testo
+  100.000): oltre, non si approvano. Un a capo nell'oggetto o in un indirizzo diventa uno spazio.
 - In massa una voce con `avviso` non parte: va aperta e letta.
 - `azioni` di una voce la decide il core dallo stato; l'app la scrive solo se per lei è
   diverso (`azioni=[]`: niente bottoni).
@@ -413,12 +420,12 @@ guscio si fa una volta qui.
 | `sentira-core/motion` | `FadeIn`, `StaggerList`, `AnimatedNumber` (in formato italiano), `PageTransition` |
 | `sentira-core/ui` | `cn`, `useIsMobile`, `EmptyState`, `ErrorState`, `LoadingState`, `KpiCard`, `Conferma` (al posto di `window.confirm`), `ChartTooltip`, `coloreSerie(i)`. Accanto, un file ciascuno, i componenti shadcn (`web/ui/button.tsx`…) |
 | `sentira-core/auth` | `AuthGuard` (sblocca solo con `autenticato: true`; se il server non risponde, «Riprova»), `esci()` |
-| `sentira-core/layout` | `Guscio` (login verificato, menu laterale a gruppi, testata, barra mobile), `type Conteggio`, `Intestazione` (`titolo`, `descrizione`, `azioni`: l'unico `h1` di ogni pagina), `Providers`, `Login`, `ErrorPage`, `NotFound`, `type NavItem`, `voceAttiva`, `useConteggio<T>(path)` |
+| `sentira-core/layout` | `Guscio` (login verificato, menu laterale a gruppi, testata, barra mobile), `type Conteggio`, `Intestazione` (`titolo`, `descrizione`, `azioni`: l'unico `h1` di ogni pagina), `Providers`, `Login`, `ErrorPage`, `NotFound`, `type NavItem`, `voceAttiva`, `useConteggio<T>(path)`, `aggiornaConteggi()` (dopo un'azione: i numeri del menu si rileggono subito) |
 | `sentira-core/chat` | la pagina chat (sopra) |
 | `sentira-core/consumo` | `<ConsumoAI etichette intestazione className>`: spesa AI in € (mese, storico 6/12/24 mesi, per funzione, totali). Legge `GET /api/usage/stats`, che l'app serve con `sentira_core.ai_usage.usage_stats(db, PRICING, mesi=…, colonna_data=…)`; cambio `AI_USD_TO_EUR` (default 0.86) |
 | `sentira-core/tutorial` | per le demo: `<TestataDemo passi chiave ripristino>` nella prop `testata` del `Guscio` (avviso, tutorial che si propone la prima volta, ripristino con `POST /api/demo/ripristina`) e `<Tutorial>` da solo. Un `Passo` illumina un elemento (`dove`) e con `fatto` aspetta che l'utente lo faccia davvero. Lo sfondo del tutorial sta sopra i dialog: ciò che si illumina va in pagina, non in un `Dialog` |
-| `sentira-core/elenco` | `<Elenco righe testo unita schede filtri perPagina>`: per ogni elenco lungo. Schede col contatore, ricerca (tutte le parole, senza accenti), filtri a menu, pagine da 25, stato vuoto con «Azzera». Le righe le disegna l'app: `children` riceve quelle della pagina. `type Filtro` = `{ nome, voci, vale }`. Filtra nel browser: fino a qualche migliaio di righe |
-| `sentira-core/posta` | `<Posta titolo descrizione extra editor schede>`: la pagina delle email da approvare, servita da `sentira_core.posta`. `extra(voce, ricarica, salva)` aggiunge un blocco dell'app nel dettaglio (`salva()` salva prima ciò che è a schermo, es. per un invio di prova), `editor({ valore, onCambia, voce })` sta al posto del campo di testo e disegna anche le voci in sola lettura, `schede` sono schede in più. `?id=` apre una voce. `<PostaInBreve quante href>` per la home, `useConteggioPosta()` per il menu |
+| `sentira-core/elenco` | `<Elenco righe testo unita schede filtri perPagina>`: per ogni elenco lungo. Schede col contatore, ricerca (tutte le parole, senza accenti), filtri a menu, pagine da 25, stato vuoto con «Azzera». Le righe le disegna l'app: `children` riceve quelle della pagina. `type Filtro` = `{ nome, voci, vale }`. Filtra nel browser: fino a qualche migliaio di righe. Con `nellIndirizzo` ricerca, scheda e pagina stanno nell'URL (`?cerca=&scheda=&pagina=`) e si ritrovano tornando indietro |
+| `sentira-core/posta` | `<Posta titolo descrizione extra editor schede>`: la pagina delle email da approvare, servita da `sentira_core.posta`. `extra(voce, ricarica, salva)` aggiunge un blocco dell'app nel dettaglio (`salva()` salva prima ciò che è a schermo, es. per un invio di prova), `editor({ valore, onCambia, voce })` sta al posto del campo di testo e disegna anche le voci in sola lettura, `schede` sono schede in più. `?id=` apre una voce. Un link dell'app con modifiche non salvate chiede conferma. `<PostaInBreve quante href>` per la home, `useConteggioPosta()` per il menu |
 | `sentira-core/stili.css` | `@theme inline` (token → utility, comprese sidebar e grafici), `tw-animate-css`, `dark:` legato al tema dell'app (`data-theme`) e non a quello del computer, `@layer base`, `.prosa`, il tema Sentira di default (rame su grafite, scuro e chiaro). I contrasti li misura `tests/test_stile.py` |
 
 Nell'app, una volta:

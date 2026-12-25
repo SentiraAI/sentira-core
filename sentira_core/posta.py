@@ -7,7 +7,8 @@ pagina (`sentira-core/posta`) in ogni prodotto. L'invio e le regole restano nell
                        approva=_approva, scarta=_scarta, rimanda=_rimanda)
     app.include_router(posta.router, dependencies=protected)
 
-Le funzioni sono dell'app, sincrone, e dicono di no con `HTTPException(409, "perché")`:
+Le funzioni sono dell'app, sincrone, e dicono di no con `HTTPException(409, "perché")`; mai
+502 o 504: il proxy davanti all'app ne sostituisce il testo e il motivo si perde.
 
     elenco(stato, cerca, limite, da) -> (list[Voce], totale)
     conta() -> {stato: quante}
@@ -21,14 +22,16 @@ Le funzioni sono dell'app, sincrone, e dicono di no con `HTTPException(409, "per
 `chi` è la dipendenza FastAPI che dà il nome di chi decide, ruoli compresi.
 
 Le garanzie sono qui: una decisione alla volta, con lo stato riletto prima di agire, quindi
-un doppio clic non spedisce due volte; parte il testo che c'era a schermo; un'approvazione
+un doppio clic non spedisce due volte; parte solo ciò che la persona ha letto; un'approvazione
 è riuscita solo se la voce risulta inviata.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Callable, Literal
 
@@ -42,6 +45,19 @@ Campo = Literal["oggetto", "corpo", "email", "cc"]
 Azione = Literal["approva", "scarta", "rimanda", "ripristina"]
 
 STATI: tuple[Stato, ...] = ("da_approvare", "rimandata", "inviata", "scartata", "errore")
+
+ATTESA = 10   # secondi: quanto si aspetta che finisca la decisione di un altro
+CAMBIATA = "Questa email è cambiata nel frattempo: ricarica la pagina"
+
+
+def _una_riga(testo: str) -> str:
+    """Oggetto e indirizzi stanno in un'intestazione: un a capo lì non ci può stare."""
+    return re.sub(r"[\r\n\0]+", " ", testo)
+
+
+class _Occupata(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(409, "Un altro invio è in corso. Riprova fra poco")
 
 
 class Dettaglio(BaseModel):
@@ -75,6 +91,7 @@ class Voce(BaseModel):
     modificabili: list[Campo] = []   # vuota = sola lettura
     # Cosa si può fare adesso. None = la regola di `_di_solito`; l'app la scrive solo se
     # per lei è diverso (es. una scartata che non torna indietro: []).
+    # Una inviata non ha mai azioni.
     azioni: list[Azione] | None = None
     extra: dict[str, Any] = {}       # dati che solo l'app sa disegnare
 
@@ -84,6 +101,11 @@ class Campi(BaseModel):
     corpo: str | None = Field(None, max_length=100_000)
     email: str | None = Field(None, max_length=2000)   # può essere più di un indirizzo
     cc: str | None = Field(None, max_length=2000)
+
+    @field_validator("oggetto", "email", "cc")
+    @classmethod
+    def _senza_a_capo(cls, testo: str | None) -> str | None:
+        return _una_riga(testo) if testo else testo
 
 
 class Decisione(BaseModel):
@@ -95,11 +117,13 @@ class DecisioneIn(Decisione):
     # Ciò che la persona ha davanti quando approva: parte quello, non un testo salvato
     # nel frattempo da un'altra scheda.
     campi: Campi | None = None
+    avviso: str | None = None   # quello che ha letto: se ce n'è uno nuovo non parte
 
 
 class InsiemeIn(Decisione):
     ids: list[str] = Field(min_length=1, max_length=500)
     azione: Azione
+    campi: dict[str, Campi] = Field({}, max_length=500)   # per id, come in DecisioneIn
 
 
 @dataclass
@@ -121,6 +145,15 @@ def crea_posta(*, elenco: Callable, conta: Callable, leggi: Callable, modifica: 
     # l'app gira con un solo worker; con più worker serve una UPDATE condizionata nell'app.
     lock = threading.Lock()
 
+    @contextmanager
+    def _uno_alla_volta():
+        if not lock.acquire(timeout=ATTESA):
+            raise _Occupata
+        try:
+            yield
+        finally:
+            lock.release()
+
     def _di_solito(stato: Stato) -> list[str]:
         if stato == "da_approvare":
             return ["approva", "rimanda", "scarta"]
@@ -131,10 +164,11 @@ def crea_posta(*, elenco: Callable, conta: Callable, leggi: Callable, modifica: 
         return [] if stato == "scartata" else ["approva", "scarta"]
 
     def _completa(voce: Voce) -> Voce:
-        azioni = _di_solito(voce.stato) if voce.azioni is None else voce.azioni
+        inviata = voce.stato == "inviata"
+        azioni = _di_solito(voce.stato) if inviata or voce.azioni is None else voce.azioni
         return voce.model_copy(update={
             "azioni": [a for a in azioni if a in ("approva", "scarta", *facoltative)],
-            "modificabili": [] if voce.stato == "inviata" else voce.modificabili})
+            "modificabili": [] if inviata else voce.modificabili})
 
     def _voce(id: str) -> Voce:
         voce = leggi(id)
@@ -143,22 +177,27 @@ def crea_posta(*, elenco: Callable, conta: Callable, leggi: Callable, modifica: 
         return _completa(voce)
 
     def _salva(voce: Voce, campi: Campi) -> None:
-        nuovi = {k: v for k, v in campi.model_dump(exclude_none=True).items()
-                 if v != (getattr(voce, k) or "")}
-        if any(k not in voce.modificabili for k in nuovi):
-            raise HTTPException(409, "Questa email non si può più modificare")
+        nuovi = {}
+        for nome, valore in campi.model_dump(exclude_none=True).items():
+            prima = getattr(voce, nome) or ""
+            if nome in voce.modificabili:
+                if valore != prima:
+                    nuovi[nome] = valore
+            elif valore != (prima if nome == "corpo" else _una_riga(prima)):
+                raise HTTPException(409, CAMBIATA)
         if nuovi:
             modifica(voce.id, nuovi)
 
-    def _esegui(azione: Azione, id: str, d: Decisione, nome: str | None,
-                campi: Campi | None = None, in_massa: bool = False) -> Voce:
+    def _esegui(azione: Azione, id: str, d: Decisione, nome: str | None, *,
+                campi: Campi | None = None, avviso: str | None = None,
+                in_massa: bool = False) -> Voce:
         if azione not in ("approva", "scarta", *facoltative):
             raise HTTPException(404, "Azione non disponibile")
-        with lock:
+        with _uno_alla_volta():
             voce = _voce(id)
             if azione not in voce.azioni:
                 raise HTTPException(409, "Questa email è già stata inviata" if voce.stato == "inviata"
-                                    else "Questa email è cambiata nel frattempo: ricarica la pagina")
+                                    else CAMBIATA)
             if azione == "scarta":
                 scarta(id, d.motivo, nome)
             elif azione == "rimanda":
@@ -168,12 +207,14 @@ def crea_posta(*, elenco: Callable, conta: Callable, leggi: Callable, modifica: 
             else:
                 if in_massa and voce.avviso:   # in massa il testo non si vede
                     raise HTTPException(409, "Ha un avviso: aprila e controllala prima di inviarla")
+                if voce.avviso and voce.avviso != avviso:
+                    raise HTTPException(409, "C'è un avviso da leggere: ricarica la pagina")
                 if campi:
                     _salva(voce, campi)
                 approva(id, nome)
             dopo = _voce(id)
         if azione == "approva" and dopo.stato != "inviata":
-            raise HTTPException(502, dopo.errore or "L'email non è partita")
+            raise HTTPException(409, dopo.errore or "L'email non è partita")
         return dopo
 
     def _conteggi() -> dict[str, int]:
@@ -195,15 +236,24 @@ def crea_posta(*, elenco: Callable, conta: Callable, leggi: Callable, modifica: 
         if body.azione not in ("approva", "scarta", *facoltative):
             raise HTTPException(404, "Azione non disponibile")
         fatte, fallite = 0, []
-        for id in dict.fromkeys(body.ids):
+        approva_ora = body.azione == "approva"
+        ids = list(dict.fromkeys(body.ids))
+        for i, id in enumerate(ids):
             try:
-                _esegui(body.azione, id, body, nome, in_massa=True)
+                dopo = _esegui(body.azione, id, body, nome, campi=body.campi.get(id), in_massa=True)
                 fatte += 1
+                if approva_ora and dopo.errore:   # partita, ma non a tutti
+                    fallite.append({"id": id, "errore": dopo.errore})
+            except _Occupata as e:   # aspettare di nuovo per ognuna supererebbe il tempo del proxy
+                fallite += [{"id": resto, "errore": e.detail} for resto in ids[i:]]
+                break
             except HTTPException as e:
                 fallite.append({"id": id, "errore": str(e.detail)})
             except Exception:  # noqa: BLE001 — una riga non ferma le altre
                 log.exception("posta: %s di %s", body.azione, id)
-                fallite.append({"id": id, "errore": "Qualcosa non ha funzionato. Riprova fra poco"})
+                fallite.append({"id": id, "errore":
+                                "Non so se è partita: guarda fra le inviate prima di riprovare"
+                                if approva_ora else "Qualcosa non ha funzionato. Riprova fra poco"})
         return {"fatte": fatte, "fallite": fallite}
 
     @router.get("/{id}")
@@ -212,7 +262,7 @@ def crea_posta(*, elenco: Callable, conta: Callable, leggi: Callable, modifica: 
 
     @router.patch("/{id}", dependencies=[chi_decide])
     def modifica_voce(id: str, campi: Campi) -> Voce:
-        with lock:
+        with _uno_alla_volta():
             _salva(_voce(id), campi)
             return _voce(id)
 
@@ -222,6 +272,6 @@ def crea_posta(*, elenco: Callable, conta: Callable, leggi: Callable, modifica: 
     def decidi(id: str, azione: Azione, body: DecisioneIn | None = None,
                nome: Any = chi_decide) -> Voce:
         body = body or DecisioneIn()
-        return _esegui(azione, id, body, nome, campi=body.campi)
+        return _esegui(azione, id, body, nome, campi=body.campi, avviso=body.avviso)
 
     return Posta(router=router)

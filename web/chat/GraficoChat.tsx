@@ -49,6 +49,8 @@ export function GraficoChat({ testo }: { testo: string }) {
 
   const vuoto = s.dati.every((d) => s.serie.every((x) => !Number(d[x.chiave])));
   const piuSerie = s.serie.length > 1;
+  // il numero accanto alla barra più lunga: 12 px, circa 8 a cifra
+  const spazioNumero = 12 + 8 * Math.max(...s.dati.map((d) => String(d[s.serie[0].chiave] ?? "").length));
 
   return (
     <figure className="my-3 w-[36rem] max-w-full rounded-lg border bg-card p-3">
@@ -60,7 +62,7 @@ export function GraficoChat({ testo }: { testo: string }) {
         <ResponsiveContainer width="100%" height={s.dati.length * 28 + 16}>
           <BarChart
             data={s.dati.map((d) => ({ nome: d.nome, valore: Number(d[s.serie[0].chiave]) }))}
-            layout="vertical" margin={{ left: 4, right: 32 }}
+            layout="vertical" margin={{ left: 4, right: spazioNumero }}
           >
             <XAxis type="number" hide allowDecimals={false} />
             <YAxis type="category" dataKey="nome" fontSize={12} tickLine={false} axisLine={false} width={140} />
@@ -73,7 +75,7 @@ export function GraficoChat({ testo }: { testo: string }) {
         <ResponsiveContainer width="100%" height={240}>
           <BarChart data={s.dati} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <XAxis dataKey="nome" fontSize={12} tickLine={false} axisLine={false} />
-            <YAxis fontSize={12} tickLine={false} axisLine={false} allowDecimals={false} width={28} />
+            <YAxis fontSize={12} tickLine={false} axisLine={false} allowDecimals={false} width="auto" />
             <Tooltip content={<TooltipColonne />} cursor={{ fill: "var(--muted)", opacity: 0.3 }} />
             {piuSerie && <Legend iconType="square" iconSize={10} wrapperStyle={{ fontSize: 12 }} />}
             {s.serie.map((x, i) => (
@@ -87,22 +89,22 @@ export function GraficoChat({ testo }: { testo: string }) {
         <details className="mt-2 text-xs text-muted-foreground">
           <summary className="select-none hover:text-foreground pointer-coarse:py-3.5">Vedi i numeri</summary>
           <div className="mt-2 overflow-x-auto">
-          <table className="w-full border-collapse">
-            <thead>
-              <tr>
-                <th className="border-b border-border px-2 py-1 text-left font-medium" />
-                {s.serie.map((x) => <th key={x.chiave} className="border-b border-border px-2 py-1 text-right font-medium">{x.nome}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {s.dati.map((d, i) => (
-                <tr key={i}>
-                  <td className="px-2 py-0.5">{d.nome}</td>
-                  {s.serie.map((x) => <td key={x.chiave} className="px-2 py-0.5 text-right tabular-nums">{d[x.chiave] ?? 0}</td>)}
+            <table className="w-full border-collapse">
+              <thead>
+                <tr>
+                  <th className="border-b border-border px-2 py-1 text-left font-medium" />
+                  {s.serie.map((x) => <th key={x.chiave} className="border-b border-border px-2 py-1 text-right font-medium">{x.nome}</th>)}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {s.dati.map((d, i) => (
+                  <tr key={i}>
+                    <td className="px-2 py-0.5">{d.nome}</td>
+                    {s.serie.map((x) => <td key={x.chiave} className="px-2 py-0.5 text-right tabular-nums">{d[x.chiave] ?? 0}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </details>
       )}

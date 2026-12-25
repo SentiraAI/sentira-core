@@ -88,9 +88,9 @@
   }
 
   /* recharts scrive gli assi in #666 e la legenda nel colore della serie: illeggibili
-     in uno dei due temi. !important perché la legenda ha il colore nell'attributo style. */
+     in uno dei due temi. !important perché il colore sta nell'attributo style. */
   .recharts-cartesian-axis-tick-value {
-    fill: var(--muted-foreground);
+    fill: var(--muted-foreground) !important;
   }
   .recharts-legend-item-text {
     color: var(--foreground) !important;

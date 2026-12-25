@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.testclient import TestClient
 
+from sentira_core import posta
 from sentira_core.posta import Dettaglio, Voce, crea_posta
 
 
@@ -88,7 +89,7 @@ def test_insieme_non_si_ferma_agli_errori():
     assert r.status_code == 200 and r.json()["fatte"] == 2
     errori = {f["id"]: f["errore"] for f in r.json()["fallite"]}
     assert errori["2"] == "già contattata il 03/12/2026"
-    assert "segreta" not in r.text
+    assert "segreta" not in r.text and "guarda fra le inviate" in errori["3"]
     assert errori["4"] == "casella piena"
     assert "avviso" in errori["5"]
     assert set(errori) == {"2", "3", "4", "5", "6", "assente"}
@@ -160,6 +161,96 @@ def test_parte_il_testo_a_schermo_e_solo_se_si_salva():
     bloccata = _app([_voce(modificabili=["corpo"])])
     r = bloccata.client.post("/api/posta/1/approva", json={"campi": {"email": "altro@b.it"}})
     assert r.status_code == 409 and bloccata.chiamate == []
+
+
+def test_invio_non_riuscito_dice_il_motivo_con_un_409():
+    p = _app([_voce()], approva=lambda id, nome, invia, cambia: cambia(id, stato="errore", errore="Casella piena"))
+    r = p.client.post("/api/posta/1/approva")   # un 502 lo riscriverebbe il proxy
+    assert (r.status_code, r.json()["detail"]) == (409, "Casella piena")
+
+
+@pytest.mark.parametrize("campo", ["oggetto", "corpo", "email", "cc"])
+def test_non_parte_se_cio_che_si_e_letto_e_cambiato(campo):
+    letta = {"oggetto": "Ciao", "corpo": "Testo", "email": "a@b.it", "cc": ""}
+    p = _app([_voce(modificabili=[], **{campo: "nuovo"})])
+    for url, corpo in [("/api/posta/1/approva", {"campi": letta}),
+                       ("/api/posta/insieme", {"ids": ["1"], "azione": "approva", "campi": {"1": letta}})]:
+        r = p.client.post(url, json=corpo)
+        assert "è cambiata nel frattempo" in r.text
+    assert p.chiamate == []
+    r = p.client.post("/api/posta/1/approva", json={"campi": {**letta, campo: "nuovo"}})
+    assert r.status_code == 200
+
+
+def test_un_avviso_nuovo_ferma_l_invio():
+    p = _app([_voce(avviso="Controlla il nome")])
+    for letto in ({}, {"avviso": "Un altro"}):
+        r = p.client.post("/api/posta/1/approva", json=letto)
+        assert r.status_code == 409 and "avviso da leggere" in r.json()["detail"]
+    assert p.chiamate == []
+    assert p.client.post("/api/posta/1/approva", json={"avviso": "Controlla il nome"}).status_code == 200
+
+
+def test_in_massa_ogni_email_parte_col_suo_testo():
+    p = _app([_voce("1"), _voce("2")])
+    r = p.client.post("/api/posta/insieme", json={
+        "ids": ["1", "2"], "azione": "approva", "campi": {"1": {"corpo": "Corretto"}, "9": {"corpo": "x"}}})
+    assert r.json() == {"fatte": 2, "fallite": []}
+    assert [c for c in p.chiamate if c[0] == "approva"] == [
+        ("approva", "1", None, "Corretto"), ("approva", "2", None, "Testo")]
+
+
+def test_in_massa_una_partita_ma_non_a_tutti_e_fatta_e_segnalata():
+    p = _app([_voce()], approva=lambda id, nome, invia, cambia: cambia(
+        id, stato="inviata", errore="Non consegnata a x@y.it"))
+    r = p.client.post("/api/posta/insieme", json={"ids": ["1"], "azione": "approva"})
+    assert r.json() == {"fatte": 1, "fallite": [{"id": "1", "errore": "Non consegnata a x@y.it"}]}
+
+
+def test_chi_trova_un_invio_in_corso_non_aspetta_per_sempre(monkeypatch):
+    monkeypatch.setattr(posta, "ATTESA", 0.1)
+    dentro, libera = threading.Event(), threading.Event()
+
+    def bloccata(id, nome, invia, cambia):
+        dentro.set()
+        libera.wait(5)
+        invia(id, nome)
+
+    p = _app([_voce(str(i)) for i in range(40)], approva=bloccata)
+    prima = threading.Thread(target=lambda: p.client.post("/api/posta/0/approva"))
+    prima.start()
+    assert dentro.wait(5)
+    try:
+        for r in (p.client.post("/api/posta/1/scarta"), p.client.patch("/api/posta/1", json={"corpo": "x"})):
+            assert r.status_code == 409 and "invio è in corso" in r.json()["detail"]
+        inizio = time.monotonic()
+        r = p.client.post("/api/posta/insieme", json={"ids": [str(i) for i in range(1, 40)], "azione": "scarta"})
+        assert time.monotonic() - inizio < 1.5   # un'attesa sola, non una per email
+        assert r.json()["fatte"] == 0 and len(r.json()["fallite"]) == 39
+    finally:
+        libera.set()
+        prima.join(5)
+    assert p.client.post("/api/posta/1/scarta").status_code == 200
+
+
+def test_una_inviata_non_ha_azioni_nemmeno_se_l_app_le_dice():
+    p = _app([_voce(stato="inviata", azioni=["approva", "scarta"])])
+    assert p.client.get("/api/posta/1").json()["azioni"] == []
+    assert p.client.post("/api/posta/1/approva").status_code == 409 and p.chiamate == []
+
+
+def test_niente_a_capo_in_oggetto_e_indirizzi():
+    p = _app([_voce()])
+    p.client.patch("/api/posta/1", json={"oggetto": "Ciao\r\nBcc: z@z.it", "cc": "a@b.it\0", "corpo": "a\nb"})
+    assert p.chiamate == [("modifica", "1", {"oggetto": "Ciao Bcc: z@z.it", "cc": "a@b.it ", "corpo": "a\nb"})]
+
+
+def test_una_bozza_che_ha_gia_un_a_capo_nell_oggetto_si_approva():
+    campi = {"campi": {"oggetto": "Prima\nseconda"}}
+    p = _app([_voce("1", oggetto="Prima\nseconda"), _voce("2", oggetto="Prima\nseconda", modificabili=[])])
+    assert p.client.post("/api/posta/1/approva", json=campi).status_code == 200
+    assert p.voci["1"].oggetto == "Prima seconda"   # si salva pulita
+    assert p.client.post("/api/posta/2/approva", json=campi).status_code == 200
 
 
 def test_limiti_e_link():

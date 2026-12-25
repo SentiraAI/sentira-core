@@ -1,18 +1,18 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { EmptyState } from "../ui/stati";
 import { cn } from "../ui/utils";
-import { filtra, impagina, type Filtro } from "./filtra";
+import { dallIndirizzo, filtra, impagina, nellIndirizzo as scriviIndirizzo, type Filtro } from "./filtra";
 
 /** Un elenco lungo che resta leggibile: schede col contatore, ricerca, filtri e pagine.
  *  Le righe le disegna l'app (`children` riceve quelle della pagina): lista, tabella o card. */
 // ponytail: filtra nel browser su tutte le righe; oltre qualche migliaio, filtri e pagine lato server.
-export function Elenco<T>({ righe, testo, unita, segnaposto = "Cerca", schede, filtri = [], perPagina = 25, children }: {
+export function Elenco<T>({ righe, testo, unita, segnaposto = "Cerca", schede, filtri = [], perPagina = 25, nellIndirizzo = false, children }: {
   righe: T[];
   /** I testi in cui cercare. */
   testo: (riga: T) => (string | null | undefined)[];
@@ -23,6 +23,9 @@ export function Elenco<T>({ righe, testo, unita, segnaposto = "Cerca", schede, f
   schede?: { voci: { id: string; label: string }[]; di: (riga: T) => string };
   filtri?: Filtro<T>[];
   perPagina?: number;
+  /** Ricerca, scheda e pagina nell'indirizzo (`?cerca=&scheda=&pagina=`): tornando indietro
+   *  da una riga si ritrova l'elenco com'era. Uno solo per pagina. */
+  nellIndirizzo?: boolean;
   children: (righe: T[]) => ReactNode;
 }) {
   const [cerca, setCerca] = useState("");
@@ -30,10 +33,34 @@ export function Elenco<T>({ righe, testo, unita, segnaposto = "Cerca", schede, f
   const [scheda, setScheda] = useState("");
   const [n, setN] = useState(0);
   const cima = useRef<HTMLDivElement>(null);
+  const [letto, setLetto] = useState(false);
 
   const trovate = filtra(righe, cerca, testo, filtri, scelte);
   const inScheda = schede && scheda ? trovate.filter((r) => schede.di(r) === scheda) : trovate;
   const { pagina, pagine, da, visibili } = impagina(inScheda, n, perPagina);
+  // finché le righe non ci sono, la pagina scritta nell'indirizzo resta quella
+  const nPagina = righe.length ? pagina : n;
+
+  // Non nello stato iniziale: l'HTML statico non conosce l'indirizzo e il primo disegno deve
+  // essere uguale. In un layout effect si aggiorna prima che si veda.
+  useLayoutEffect(() => {
+    if (!nellIndirizzo) return;
+    const s = dallIndirizzo(window.location.search, schede?.voci.map((v) => v.id) ?? []);
+    setCerca(s.cerca);
+    setScheda(s.scheda);
+    setN(s.n);
+    setLetto(true);
+    // solo all'apertura: poi è l'elenco a scrivere l'indirizzo
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!nellIndirizzo || !letto) return;
+    const { pathname, search, hash } = window.location;
+    const nuovo = scriviIndirizzo(search, { cerca, scheda, n: nPagina });
+    if (nuovo !== search) window.history.replaceState(null, "", pathname + nuovo + hash);
+  }, [nellIndirizzo, letto, cerca, scheda, nPagina]);
+
   const filtrato = !!cerca.trim() || Object.values(scelte).some(Boolean);
 
   const azzera = () => { setCerca(""); setScelte({}); setN(0); };

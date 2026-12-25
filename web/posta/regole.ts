@@ -28,6 +28,12 @@ export interface Voce {
   extra: Record<string, unknown>;
 }
 
+/** Ciò che si sta scrivendo su questa email. Dove non si può più modificare vale il testo vero. */
+export function scritti(voce: Voce, modifiche: { id: string; campi: Campi } | null): Campi {
+  if (modifiche?.id !== voce.id) return {};
+  return Object.fromEntries(Object.entries(modifiche.campi).filter(([c]) => voce.modificabili.includes(c as Campo)));
+}
+
 /** Solo ciò che è stato davvero cambiato: riscrivere il testo di prima non è una modifica. */
 export function daSalvare(voce: Voce, campi: Campi): Campi {
   return Object.fromEntries(
@@ -35,9 +41,11 @@ export function daSalvare(voce: Voce, campi: Campi): Campi {
   );
 }
 
-/** Tutti i campi modificabili come si leggono a schermo: è ciò che si approva. */
-export function aSchermo(voce: Voce, campi: Campi): Campi {
-  return Object.fromEntries(voce.modificabili.map((c) => [c, campi[c] ?? voce[c] ?? ""]));
+/** L'email come si legge a schermo, campi fissi compresi: è ciò che si approva, e il server
+ *  non la fa partire se nel frattempo è cambiata. */
+export function aSchermo(voce: Voce, campi: Campi): Required<Campi> {
+  const testo = (c: Campo) => campi[c] ?? voce[c] ?? "";
+  return { oggetto: testo("oggetto"), corpo: testo("corpo"), email: testo("email"), cc: testo("cc") };
 }
 
 /** Quella che prende il posto di `id` quando esce dall'elenco: la successiva, o la precedente. */
@@ -51,9 +59,25 @@ export function azioniComuni(voci: Voce[]): Azione[] {
   return voci.length ? voci[0].azioni.filter((a) => voci.every((v) => v.azioni.includes(a))) : [];
 }
 
-/** I nomi da leggere prima di confermare: i primi cinque e quanti altri. */
-export function nomi(voci: Voce[]): string {
-  const primi = voci.slice(0, 5).map((v) => v.destinatario).join(", ");
+/** Approvando, la risposta si è persa per strada: l'email può essere partita lo stesso.
+ *  `null`: è arrivata, ma non si legge. */
+export function esitoIgnoto(status: number | null): boolean {
+  return status === null || [0, 500, 502, 504, 520, 524].includes(status);
+}
+
+/** Dove porta un link, se lascia questa pagina restando nell'app; null se non la lascia o se
+ *  se ne occupa il browser (un altro sito, un file sotto /api). */
+export function altraPagina(href: string, qui: string): string | null {
+  const verso = new URL(href, qui);
+  const ora = new URL(qui);
+  if (verso.origin !== ora.origin || verso.pathname.startsWith("/api/")) return null;
+  if (verso.pathname === ora.pathname && verso.search === ora.search) return null;
+  return verso.pathname + verso.search + verso.hash;
+}
+
+/** I destinatari da leggere prima di confermare, uno per riga: i primi cinque e quanti altri. */
+export function destinatari(voci: Pick<Voce, "destinatario" | "email">[], conIndirizzo = false): string[] {
+  const righe = voci.slice(0, 5).map((v) => (conIndirizzo && v.email ? `${v.destinatario} <${v.email}>` : v.destinatario));
   const altri = voci.length - 5;
-  return altri > 0 ? `${primi} e ${altri === 1 ? "un altro" : `altri ${altri}`}` : primi;
+  return altri > 0 ? [...righe, altri === 1 ? "e un altro" : `e altri ${altri}`] : righe;
 }
