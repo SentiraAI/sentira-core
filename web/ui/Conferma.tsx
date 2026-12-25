@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
  *  Se `onConferma` restituisce una promessa il bottone gira finché non finisce,
  *  poi il dialog si chiude da solo. */
 export function Conferma({
-  open, onOpenChange, titolo, descrizione, etichetta = "Conferma", distruttiva = false, onConferma,
+  open, onOpenChange, titolo, descrizione, etichetta = "Conferma", distruttiva = false, onConferma, children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -19,6 +19,8 @@ export function Conferma({
   etichetta?: ReactNode;
   distruttiva?: boolean;
   onConferma: () => unknown;
+  /** ciò che serve per decidere, sopra i bottoni: es. il campo del motivo */
+  children?: ReactNode;
 }) {
   const [inCorso, setInCorso] = useState(false);
 
@@ -39,6 +41,7 @@ export function Conferma({
           <DialogTitle>{titolo}</DialogTitle>
           {descrizione && <DialogDescription>{descrizione}</DialogDescription>}
         </DialogHeader>
+        {children}
         <DialogFooter>
           <Button variant="outline" disabled={inCorso} onClick={() => onOpenChange(false)}>Annulla</Button>
           <Button variant={distruttiva ? "destructive" : "default"} disabled={inCorso} onClick={conferma} className="gap-1.5">

@@ -113,6 +113,23 @@ def test_usage_stats_in_euro_con_colonna_data_a_scelta(db, monkeypatch):
     assert r["pricing"]["gpt-6-luna"]["cache_write_per_1m"] == 0.125
 
 
+def test_router_del_consumo():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlalchemy.pool import StaticPool
+
+    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    app = FastAPI()
+    app.include_router(ai_usage.crea_router(
+        SimpleNamespace(get_session=sessionmaker(bind=engine), AiUsage=Consumo), {}, colonna_data="quando"))
+    client = TestClient(app)
+    assert len(client.get("/api/usage/stats").json()["history"]) == 6
+    assert len(client.get("/api/usage/stats?mesi=12").json()["history"]) == 12
+    assert client.get("/api/usage/stats?mesi=25").status_code == 422
+    engine.dispose()
+
+
 def test_usage_stats_senza_righe(db):
     r = ai_usage.usage_stats(db, {}, colonna_data="quando", adesso=datetime(2026, 1, 15))
     assert r["totals"]["richieste"] == 0 and r["totals"]["dal"] is None

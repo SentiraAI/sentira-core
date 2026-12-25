@@ -1,0 +1,180 @@
+"""La posta da approvare: niente parte due volte, niente parte senza che si sappia chi."""
+
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.testclient import TestClient
+
+from sentira_core.posta import Dettaglio, Voce, crea_posta
+
+
+def _app(voci, *, chi=None, senza=(), approva=None):
+    archivio = {v.id: v for v in voci}
+    chiamate = []
+
+    def cambia(id, **campi):
+        archivio[id] = archivio[id].model_copy(update=campi)
+
+    def invia(id, nome):
+        chiamate.append(("approva", id, nome, archivio[id].corpo))
+        cambia(id, stato="inviata")
+
+    def passo(azione, stato):
+        def fai(id, *resto):
+            chiamate.append((azione, id, *resto))
+            cambia(id, stato=stato)
+        return fai
+
+    def conta():
+        return {s: sum(v.stato == s for v in archivio.values()) for s in {v.stato for v in archivio.values()}}
+
+    funzioni = dict(
+        elenco=lambda stato, cerca, limite, da: (
+            [v for v in archivio.values() if v.stato == stato][da:da + limite], conta().get(stato, 0)),
+        conta=conta, leggi=archivio.get,
+        modifica=lambda id, campi: (chiamate.append(("modifica", id, campi)), cambia(id, **campi)),
+        approva=(lambda id, nome: approva(id, nome, invia, cambia)) if approva else invia,
+        scarta=passo("scarta", "scartata"), rimanda=passo("rimanda", "rimandata"),
+        ripristina=passo("ripristina", "da_approvare"), chi=chi)
+    app = FastAPI()
+    app.include_router(crea_posta(**{k: f for k, f in funzioni.items() if k not in senza}).router)
+    return SimpleNamespace(client=TestClient(app, raise_server_exceptions=False), voci=archivio, chiamate=chiamate)
+
+
+def _voce(id="1", **altro):
+    return Voce(**{"id": id, "stato": "da_approvare", "destinatario": f"Cliente {id}", "email": "a@b.it",
+                   "oggetto": "Ciao", "corpo": "Testo", "modificabili": ["oggetto", "corpo", "cc"], **altro})
+
+
+def test_due_approvazioni_insieme_inviano_una_volta_sola():
+    dentro = threading.Event()
+
+    def lenta(id, nome, invia, cambia):
+        dentro.set()
+        time.sleep(0.2)
+        invia(id, nome)
+
+    p = _app([_voce()], approva=lenta)
+    esiti = []
+    prima = threading.Thread(target=lambda: esiti.append(p.client.post("/api/posta/1/approva")))
+    prima.start()
+    assert dentro.wait(5)
+    seconda = p.client.post("/api/posta/1/approva")   # arriva mentre la prima sta inviando
+    prima.join(5)
+
+    assert esiti[0].status_code == 200 and esiti[0].json()["stato"] == "inviata"
+    assert seconda.status_code == 409 and "già stata inviata" in seconda.json()["detail"]
+    assert len(p.chiamate) == 1
+
+
+def test_insieme_non_si_ferma_agli_errori():
+    def a_volte(id, nome, invia, cambia):
+        if id == "2":
+            raise HTTPException(409, "già contattata il 03/12/2026")
+        if id == "3":
+            raise RuntimeError("password=segreta")
+        if id == "4":   # l'app non solleva ma l'email non è partita
+            return cambia(id, stato="errore", errore="casella piena")
+        invia(id, nome)
+
+    p = _app([_voce("1"), _voce("2"), _voce("3"), _voce("4"), _voce("5", avviso="controlla il nome"),
+              _voce("6", stato="inviata"), _voce("7")], approva=a_volte)
+    r = p.client.post("/api/posta/insieme",
+                      json={"ids": ["1", "2", "3", "4", "5", "6", "assente", "7", "7"], "azione": "approva"})
+
+    assert r.status_code == 200 and r.json()["fatte"] == 2
+    errori = {f["id"]: f["errore"] for f in r.json()["fallite"]}
+    assert errori["2"] == "già contattata il 03/12/2026"
+    assert "segreta" not in r.text
+    assert errori["4"] == "casella piena"
+    assert "avviso" in errori["5"]
+    assert set(errori) == {"2", "3", "4", "5", "6", "assente"}
+    assert [c[1] for c in p.chiamate] == ["1", "7"]
+
+
+def test_chi_arriva_alle_funzioni_e_un_403_blocca_ogni_scrittura():
+    def approvatore(x_utente: str = Header("")):
+        if x_utente != "anna":
+            raise HTTPException(403, "Serve il ruolo approvatore")
+        return "Anna"
+
+    p = _app([_voce("1"), _voce("2")], chi=approvatore)
+    scritture = [("PATCH", "/api/posta/1", {"corpo": "x"}), ("POST", "/api/posta/1/approva", None),
+                 ("POST", "/api/posta/1/scarta", None), ("POST", "/api/posta/1/rimanda", None),
+                 ("POST", "/api/posta/1/ripristina", None),
+                 ("POST", "/api/posta/insieme", {"ids": ["1"], "azione": "approva"})]
+    for metodo, url, corpo in scritture:
+        assert p.client.request(metodo, url, json=corpo).status_code == 403, url
+    assert p.chiamate == []
+    assert p.client.get("/api/posta").status_code == 200   # leggere si può
+
+    anna = {"x-utente": "anna"}
+    p.client.post("/api/posta/1/rimanda", json={"giorni": 3}, headers=anna)
+    p.client.post("/api/posta/1/ripristina", headers=anna)
+    p.client.post("/api/posta/1/scarta", json={"motivo": "doppione"}, headers=anna)
+    p.client.post("/api/posta/insieme", json={"ids": ["2"], "azione": "approva"}, headers=anna)
+    assert p.chiamate == [("rimanda", "1", 3, "Anna"), ("ripristina", "1", "Anna"),
+                          ("scarta", "1", "doppione", "Anna"), ("approva", "2", "Anna", "Testo")]
+
+
+def test_azioni_che_l_app_non_ha():
+    p = _app([_voce("1"), _voce("2", stato="scartata")], senza=("rimanda", "ripristina"))
+    r = p.client.get("/api/posta").json()
+    assert r["azioni"] == [] and r["righe"][0]["azioni"] == ["approva", "scarta"]
+    assert r["conteggi"] == {"da_approvare": 1, "rimandata": 0, "inviata": 0, "scartata": 1, "errore": 0}
+    assert p.client.post("/api/posta/1/rimanda").status_code == 404
+    assert p.client.post("/api/posta/insieme", json={"ids": ["1"], "azione": "ripristina"}).status_code == 404
+    assert p.client.post("/api/posta/2/approva").status_code == 409   # scartata: non parte
+    assert p.chiamate == []
+
+    completa = _app([_voce("1"), _voce("2", azioni=[])])
+    r = completa.client.get("/api/posta").json()
+    assert r["azioni"] == ["rimanda", "ripristina"]
+    assert [v["azioni"] for v in r["righe"]] == [["approva", "rimanda", "scarta"], []]
+    assert completa.client.post("/api/posta/2/approva").status_code == 409
+
+
+def test_eccezione_senza_dettagli_al_client():
+    def rotta(*_):
+        raise RuntimeError("smtp://utente:segreta@host")
+
+    p = _app([_voce()], approva=rotta)
+    r = p.client.post("/api/posta/1/approva")
+    assert r.status_code == 500 and "segreta" not in r.text
+    p.voci["1"] = _voce()
+    assert p.client.post("/api/posta/1/scarta").status_code == 200   # il lock non resta chiuso
+
+
+def test_parte_il_testo_a_schermo_e_solo_se_si_salva():
+    p = _app([_voce(cc="x@y.it")])
+    r = p.client.post("/api/posta/1/approva",
+                      json={"campi": {"oggetto": "Ciao", "corpo": "Corretto", "cc": ""}})
+    assert r.status_code == 200
+    # solo i campi cambiati, e il cc svuotato arriva come ""
+    assert p.chiamate == [("modifica", "1", {"corpo": "Corretto", "cc": ""}), ("approva", "1", None, "Corretto")]
+    assert p.client.patch("/api/posta/1", json={"corpo": "dopo"}).status_code == 409   # già inviata
+
+    bloccata = _app([_voce(modificabili=["corpo"])])
+    r = bloccata.client.post("/api/posta/1/approva", json={"campi": {"email": "altro@b.it"}})
+    assert r.status_code == 409 and bloccata.chiamate == []
+
+
+def test_limiti_e_link():
+    p = _app([_voce()])
+    assert p.client.get("/api/posta", params={"cerca": "x" * 201}).status_code == 422
+    assert p.client.post("/api/posta/1/scarta", json={"motivo": "x" * 1001}).status_code == 422
+    assert p.client.post("/api/posta/insieme",
+                         json={"ids": ["1"] * 501, "azione": "scarta"}).status_code == 422
+    assert p.client.get("/api/posta/9").status_code == 404
+    assert Dettaglio(nome="Sito", valore="x", url="javascript:alert(1)").url is None
+    assert Dettaglio(nome="Sito", valore="x", url="https://b.it").url == "https://b.it"
+
+
+@pytest.mark.parametrize("stato, attese", [
+    ("rimandata", ["ripristina", "scarta"]), ("errore", ["ripristina"]),
+    ("scartata", ["ripristina"]), ("inviata", [])])
+def test_cosa_si_puo_fare_in_ogni_stato(stato, attese):
+    assert _app([_voce(stato=stato)]).client.get("/api/posta/1").json()["azioni"] == attese

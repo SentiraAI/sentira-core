@@ -1,0 +1,478 @@
+"use client";
+
+import { Suspense, useCallback, useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import { AlertTriangle, Mail, Search, Send, X } from "lucide-react";
+import { toast } from "sonner";
+import { ApiError, createClient, getJson, messaggio, postJson } from "../api/cliente";
+import { dataRelativa, plurale } from "../formato";
+import { Intestazione } from "../layout/Intestazione";
+import { Conferma } from "../ui/Conferma";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { Sheet, SheetContent, SheetTitle } from "../ui/sheet";
+import { EmptyState, ErrorState, LoadingState } from "../ui/stati";
+import { Textarea } from "../ui/textarea";
+import { cn } from "../ui/utils";
+import { Dettaglio, Rimanda, type Editor } from "./Dettaglio";
+import { aSchermo, azioniComuni, daSalvare, nomi, vicina, type Azione, type Campi, type Campo, type Stato, type Voce } from "./regole";
+
+const API = "/api/posta";
+const PASSO = 50;
+const MASSIMO = 500; // quante ne dà il server in una volta
+
+interface Risposta { righe: Voce[]; totale: number; conteggi: Record<Stato, number>; azioni: Azione[] }
+type Corpo = { motivo?: string; giorni?: number };
+
+const SCHEDE: { id: Stato; label: string; vuoto: string; spiega: string }[] = [
+  { id: "da_approvare", label: "Da approvare", vuoto: "Niente da approvare", spiega: "Le nuove email compaiono qui appena sono pronte." },
+  { id: "errore", label: "Non inviate", vuoto: "Nessun invio fallito", spiega: "Qui finiscono le email approvate che non sono partite." },
+  { id: "rimandata", label: "Rimandate", vuoto: "Nessuna email rimandata", spiega: "Qui aspettano quelle che hai deciso di vedere più avanti." },
+  { id: "inviata", label: "Inviate", vuoto: "Nessuna email inviata", spiega: "Quelle che approvi compaiono qui dopo l'invio." },
+  { id: "scartata", label: "Scartate", vuoto: "Nessuna email scartata", spiega: "Quelle che scarti restano qui." },
+];
+
+const FATTO: Record<Azione, [una: string, uno: string, molte: string]> = {
+  approva: ["Email inviata", "email inviata", "email inviate"],
+  scarta: ["Email scartata", "email scartata", "email scartate"],
+  rimanda: ["Email rimandata", "email rimandata", "email rimandate"],
+  ripristina: ["Email di nuovo da approvare", "email di nuovo da approvare", "email di nuovo da approvare"],
+};
+
+/** Un 500 arriva come «Internal Server Error»: a chi legge non dice niente. */
+const errore = (e: unknown) => (e instanceof ApiError && e.status === 500 ? "Qualcosa non ha funzionato. Riprova fra poco" : messaggio(e, "Operazione non riuscita"));
+
+/** La risposta si è persa per strada: l'email può essere partita lo stesso. */
+const esitoIgnoto = (e: unknown) => e instanceof ApiError && [0, 504, 524].includes(e.status);
+const INCERTO = "Il server non ha risposto: guarda fra le inviate prima di riprovare";
+
+const LARGO = "(min-width: 1024px)"; // `lg`: elenco e dettaglio affiancati
+const useLargo = () => useSyncExternalStore(
+  (f) => { const q = window.matchMedia(LARGO); q.addEventListener("change", f); return () => q.removeEventListener("change", f); },
+  () => window.matchMedia(LARGO).matches,
+  () => true,
+);
+
+/** L'elenco di uno stato. Cambiando ricerca o quantità resta a schermo quello di prima;
+ *  cambiando stato no: sarebbero email di un'altra scheda. */
+function useElenco(stato: Stato | null, cerca: string, limite: number) {
+  const [giro, setGiro] = useState(0);
+  const [risposta, setRisposta] = useState<{ stato: Stato; dati: Risposta } | null>(null);
+  const [guasto, setGuasto] = useState<{ chiave: string; testo: string } | null>(null);
+  const url = stato && `${API}?${new URLSearchParams({ stato, cerca, limite: String(limite) })}`;
+  const chiave = `${giro}:${url}`;
+
+  useEffect(() => {
+    if (!url || !stato) return;
+    const ctrl = new AbortController();
+    getJson<Risposta>(url, { signal: ctrl.signal })
+      .then((dati) => { setRisposta({ stato, dati }); setGuasto(null); })
+      .catch((e) => { if ((e as Error).name !== "AbortError") setGuasto({ chiave: `${giro}:${url}`, testo: errore(e) }); });
+    return () => ctrl.abort();
+  }, [url, stato, giro]);
+
+  return {
+    /** i contatori valgono anche mentre si carica un'altra scheda */
+    ultima: risposta?.dati ?? null,
+    dati: risposta && risposta.stato === stato ? risposta.dati : null,
+    guasto: guasto?.chiave === chiave ? guasto.testo : null,
+    rileggi: useCallback(() => setGiro((g) => g + 1), []),
+    cambiaRighe: useCallback((f: (righe: Voce[]) => Voce[]) =>
+      setRisposta((r) => r && { ...r, dati: { ...r.dati, righe: f(r.dati.righe) } }), []),
+  };
+}
+
+export interface PostaProps {
+  titolo: string;
+  descrizione?: ReactNode;
+  /** Un blocco dell'app nel dettaglio. `ricarica` rilegge la voce dopo un'azione dell'app;
+   *  `salva` salva prima le modifiche a schermo (es. per un invio di prova) e solleva se non riesce. */
+  extra?: (voce: Voce, ricarica: () => void, salva: () => Promise<void>) => ReactNode;
+  editor?: Editor;
+  /** Schede in più dell'app, dopo gli stati. */
+  schede?: { id: string; label: string; conteggio?: number; contenuto: ReactNode }[];
+}
+
+/** Le email preparate dal sistema: si leggono, si correggono, si approvano. Il server è
+ *  `sentira_core.posta.crea_posta`. `?id=` apre una voce, da qualunque scheda. */
+export function Posta(props: PostaProps) {
+  // Suspense: senza, useSearchParams ferma l'export statico della pagina
+  return <Suspense fallback={<LoadingState rows={4} height="h-20" />}><Pagina {...props} /></Suspense>;
+}
+
+function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps) {
+  const idUrl = useSearchParams().get("id");
+  const largo = useLargo();
+  const idMotivo = useId();
+  // null finché non si sa in quale scheda sta la voce di ?id=
+  const [scheda, setScheda] = useState<string | null>(idUrl ? null : "da_approvare");
+  const [scritto, setScritto] = useState("");
+  const [cerca, setCerca] = useState("");
+  const [limite, setLimite] = useState(PASSO);
+  const [aperta, setAperta] = useState<Voce | null>(null);
+  const [modifiche, setModifiche] = useState<{ id: string; campi: Campi } | null>(null);
+  const [scelte, setScelte] = useState<Set<string>>(new Set());
+  const [occupato, setOccupato] = useState<Azione | "salva" | null>(null);
+  const [avanzamento, setAvanzamento] = useState<string | null>(null);
+  const [fallite, setFallite] = useState<{ nome: string; errore: string }[]>([]);
+  const [inAttesa, setInAttesa] = useState<{ aperto: boolean; poi: () => void }>({ aperto: false, poi: () => {} });
+  const [domanda, setDomanda] = useState<{ aperta: boolean; azione: "approva" | "scarta"; voci: Voce[]; massa: boolean }>(
+    { aperta: false, azione: "approva", voci: [], massa: false });
+  const [motivo, setMotivo] = useState("");
+
+  const stato = SCHEDE.find((s) => s.id === scheda);
+  const { ultima, dati, guasto, rileggi, cambiaRighe } = useElenco(stato?.id ?? null, cerca, limite);
+  const righe = dati?.righe ?? [];
+  // con lo schermo largo il dettaglio non resta mai vuoto: vale la prima
+  const voce = aperta ? (righe.find((r) => r.id === aperta.id) ?? aperta) : largo ? (righe[0] ?? null) : null;
+  const campi = voce && modifiche?.id === voce.id ? modifiche.campi : {};
+  const cambiati = voce ? daSalvare(voce, campi) : {};
+  const sporca = Object.keys(cambiati).length > 0;
+  const selezionate = righe.filter((r) => scelte.has(r.id));
+  const inMassa = azioniComuni(selezionate);
+  const selezionabili = righe.filter((r) => r.azioni.length > 0);
+
+  useEffect(() => {
+    if (!idUrl) return;
+    let annullato = false;
+    getJson<Voce>(`${API}/${encodeURIComponent(idUrl)}`)
+      .then((v) => { if (!annullato) { setScheda(v.stato); setAperta(v); } })
+      .catch((e) => {
+        if (annullato) return;
+        toast.error(e instanceof ApiError && e.status === 404 ? "L'email del link non c'è più" : errore(e));
+        setScheda((s) => s ?? "da_approvare");
+      })
+      .finally(() => {
+        if (annullato) return;
+        // via dall'indirizzo: lo stesso link deve poterla riaprire
+        const p = new URLSearchParams(window.location.search);
+        p.delete("id");
+        window.history.replaceState(null, "", `${window.location.pathname}${p.size ? `?${p}` : ""}`);
+      });
+    return () => { annullato = true; };
+  }, [idUrl]);
+
+  useEffect(() => {
+    const t = setTimeout(() => { setCerca(scritto.trim()); setLimite(PASSO); }, 300);
+    return () => clearTimeout(t);
+  }, [scritto]);
+
+  useEffect(() => {
+    if (!sporca) return;
+    const ferma = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ferma);
+    return () => window.removeEventListener("beforeunload", ferma);
+  }, [sporca]);
+
+  /** `poi` subito, o dopo aver chiesto se perdere le modifiche. */
+  const prova = (poi: () => void) => (sporca ? setInAttesa({ aperto: true, poi }) : poi());
+
+  const vaiA = (id: string) => {
+    if (id === scheda) return;
+    prova(() => { setScheda(id); setAperta(null); setScelte(new Set()); setFallite([]); setScritto(""); setCerca(""); setLimite(PASSO); });
+  };
+
+  const scriviCampo = (campo: Campo, valore: string) => {
+    if (!voce) return;
+    setAperta(voce);
+    setModifiche((m) => ({ id: voce.id, campi: { ...(m?.id === voce.id ? m.campi : {}), [campo]: valore } }));
+  };
+
+  /** La voce com'è adesso sul server, nell'elenco e nel dettaglio. */
+  const sostituisci = (v: Voce) => {
+    cambiaRighe((r) => r.map((x) => (x.id === v.id ? v : x)));
+    setAperta((a) => (a?.id === v.id ? v : a));
+  };
+
+  const ricarica = () => {
+    rileggi();
+    if (!voce) return;
+    setAperta(voce);
+    getJson<Voce>(`${API}/${encodeURIComponent(voce.id)}`).then(sostituisci).catch(() => {});
+  };
+
+  const salva = async () => {
+    if (!voce || !sporca) return;
+    const res = await createClient().patch(`${API}/${encodeURIComponent(voce.id)}`, cambiati);
+    sostituisci(await res.json());
+    setModifiche(null);
+  };
+
+  const salvaBozza = async () => {
+    setOccupato("salva");
+    try {
+      await salva();
+      toast.success("Modifiche salvate");
+    } catch (e) {
+      toast.error(errore(e));
+    } finally {
+      setOccupato(null);
+    }
+  };
+
+  const decidi = async (v: Voce, azione: Azione, corpo: Corpo) => {
+    setAperta(v);
+    setOccupato(azione);
+    try {
+      const dopo = await postJson<Voce>(`${API}/${encodeURIComponent(v.id)}/${azione}`,
+        azione === "approva" ? { campi: aSchermo(v, campi) } : corpo);
+      // partita, ma non a tutti: è l'app a dirlo in `errore`
+      if (azione === "approva" && dopo.errore) toast.warning(dopo.errore, { duration: 15000 });
+      else toast.success(azione === "approva" ? `Email inviata a ${v.destinatario}` : FATTO[azione][0]);
+      setModifiche(null);
+      setMotivo("");
+      setAperta(largo ? vicina(righe, v.id) : null);
+      cambiaRighe((r) => r.filter((x) => x.id !== v.id));
+      rileggi();
+    } catch (e) {
+      toast.error(azione === "approva" && esitoIgnoto(e) ? INCERTO : errore(e), { duration: 10000 });
+      ricarica();
+    } finally {
+      setOccupato(null);
+    }
+  };
+
+  const decidiInsieme = async (voci: Voce[], azione: Azione, corpo: Corpo) => {
+    setOccupato(azione);
+    setFallite([]);
+    const perse: typeof fallite = [];
+    let fatte = 0;
+    // a gruppi: cento invii in una richiesta sola superano il tempo massimo del proxy
+    for (let i = 0; i < voci.length; i += 10) {
+      const gruppo = voci.slice(i, i + 10);
+      setAvanzamento(`${i} di ${voci.length}`);
+      try {
+        const r = await postJson<{ fatte: number; fallite: { id: string; errore: string }[] }>(`${API}/insieme`,
+          { ...corpo, azione, ids: gruppo.map((v) => v.id) });
+        fatte += r.fatte;
+        perse.push(...r.fallite.map((f) => ({ nome: voci.find((v) => v.id === f.id)?.destinatario ?? f.id, errore: f.errore })));
+      } catch (e) {
+        const testo = azione === "approva" && esitoIgnoto(e) ? INCERTO : errore(e);
+        perse.push(...gruppo.map((v) => ({ nome: v.destinatario, errore: testo })));
+        const resto = voci.length - i - gruppo.length;
+        if (resto > 0) perse.push({ nome: plurale(resto, "altra email", "altre email"), errore: "non elaborate, mi sono fermato prima" });
+        break;
+      }
+    }
+    if (fatte) toast.success(plurale(fatte, FATTO[azione][1], FATTO[azione][2]));
+    setFallite(perse);
+    setAvanzamento(null);
+    setOccupato(null);
+    setMotivo("");
+    setModifiche(null);
+    setScelte(new Set());
+    setAperta(null);
+    rileggi();
+  };
+
+  const chiedi = (azione: "approva" | "scarta", voci: Voce[], massa: boolean) => setDomanda({ aperta: true, azione, voci, massa });
+  const conferma = () => {
+    const corpo = domanda.azione === "scarta" && motivo.trim() ? { motivo: motivo.trim() } : {};
+    return domanda.massa ? decidiInsieme(domanda.voci, domanda.azione, corpo) : decidi(domanda.voci[0], domanda.azione, corpo);
+  };
+
+  const conteggi = ultima?.conteggi;
+  const visibili = SCHEDE.filter((s) =>
+    s.id === scheda || (s.id === "errore" ? !!conteggi?.errore
+      : s.id === "rimandata" ? !!conteggi?.rimandata || ultima?.azioni.includes("rimanda") : true));
+  const altre = Math.min((dati?.totale ?? 0) - righe.length, PASSO);
+  const inviando = domanda.azione === "approva";
+  const conAvviso = domanda.massa ? domanda.voci.filter((v) => v.avviso).length : 0;
+  const prima = domanda.voci[0];
+  const indirizzo = prima && !domanda.massa ? (aSchermo(prima, campi).email ?? prima.email) : null;
+
+  const dettaglio = (Titolo?: typeof SheetTitle) => voce && (
+    <Dettaglio voce={voce} campi={campi} sporca={sporca} occupato={occupato} Titolo={Titolo} editor={editor}
+      extra={extra?.(voce, ricarica, salva)} onCampo={scriviCampo} onSalva={salvaBozza}
+      onAzione={(a) => (a === "ripristina" ? prova(() => void decidi(voce, a, {})) : chiedi(a, [voce], false))}
+      onRimanda={(giorni) => prova(() => void decidi(voce, "rimanda", { giorni }))} />
+  );
+
+  return (
+    <div className="space-y-4">
+      <Intestazione titolo={titolo} descrizione={descrizione} />
+
+      <div className="flex gap-1 overflow-x-auto border-b" role="group" aria-label="Schede">
+        {[...visibili.map((s) => ({ id: s.id as string, label: s.label, conteggio: conteggi?.[s.id] })), ...schede].map((s) => (
+          <button key={s.id} type="button" aria-pressed={scheda === s.id} onClick={() => vaiA(s.id)}
+            className={cn(
+              "flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11",
+              scheda === s.id && "border-primary font-medium text-foreground")}>
+            {s.label}
+            {s.conteggio !== undefined && <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{s.conteggio}</span>}
+          </button>
+        ))}
+      </div>
+
+      {fallite.length > 0 && (
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/40 p-3 text-sm">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-destructive" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium text-destructive">Non tutte sono andate a buon fine</p>
+            <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto wrap-anywhere">
+              {fallite.map((f, i) => <li key={i}><span className="font-medium">{f.nome}</span>: {f.errore}</li>)}
+            </ul>
+          </div>
+          <Button variant="ghost" size="icon-sm" aria-label="Chiudi l'avviso" onClick={() => setFallite([])}><X aria-hidden="true" /></Button>
+        </div>
+      )}
+
+      {scheda !== null && !stato ? (
+        schede.find((s) => s.id === scheda)?.contenuto
+      ) : guasto ? (
+        <ErrorState title="Impossibile caricare le email" body={guasto} onRetry={rileggi} />
+      ) : !dati || !stato ? (
+        <LoadingState rows={4} height="h-20" />
+      ) : righe.length === 0 && !cerca && !scritto && !voce ? (
+        <EmptyState icon={Mail} title={stato.vuoto} body={stato.spiega} />
+      ) : (
+        // affiancati, ciascuno scorre per conto suo: i bottoni restano sempre a vista.
+        // 15rem: testata, titolo, schede e margini sopra e sotto.
+        <div className="grid gap-4 lg:h-[calc(100dvh-15rem)] lg:min-h-[28rem] lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <section aria-label="Elenco" className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card">
+            <div className="space-y-2 border-b p-3">
+              <div className="relative">
+                <Search size={14} className="absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input type="search" aria-label="Cerca fra le email" placeholder="Cerca" maxLength={200} className="pl-8"
+                  value={scritto} onChange={(e) => setScritto(e.target.value)} />
+              </div>
+              {selezionabili.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
+                    <input type="checkbox" className="size-4 accent-primary" disabled={occupato !== null}
+                      checked={selezionate.length === selezionabili.length}
+                      ref={(el) => { if (el) el.indeterminate = selezionate.length > 0 && selezionate.length < selezionabili.length; }}
+                      onChange={(e) => setScelte(new Set(e.target.checked ? selezionabili.map((r) => r.id) : []))} />
+                    {selezionate.length ? plurale(selezionate.length, "selezionata", "selezionate") : "Seleziona tutte"}
+                  </label>
+                  {inMassa.includes("approva") && (
+                    <Button variant="outline" disabled={occupato !== null} onClick={() => prova(() => chiedi("approva", selezionate, true))}>
+                      <Send aria-hidden="true" /> Approva e invia
+                    </Button>
+                  )}
+                  {inMassa.includes("ripristina") && (
+                    <Button variant="outline" disabled={occupato !== null} onClick={() => prova(() => void decidiInsieme(selezionate, "ripristina", {}))}>
+                      Rimetti da approvare
+                    </Button>
+                  )}
+                  {inMassa.includes("rimanda") && (
+                    <Rimanda disabled={occupato !== null} onScelta={(giorni) => prova(() => void decidiInsieme(selezionate, "rimanda", { giorni }))} />
+                  )}
+                  {inMassa.includes("scarta") && (
+                    <Button variant="ghost" disabled={occupato !== null} onClick={() => prova(() => chiedi("scarta", selezionate, true))}>Scarta</Button>
+                  )}
+                  {avanzamento && <span role="status" className="text-sm text-muted-foreground tabular-nums">{avanzamento}</span>}
+                </div>
+              )}
+            </div>
+
+            {righe.length === 0 ? (
+              <EmptyState icon={Search} className="m-3" title={cerca ? `Nessuna email con «${cerca}»` : stato.vuoto}
+                action={cerca ? <Button variant="outline" size="sm" onClick={() => setScritto("")}>Azzera la ricerca</Button> : undefined} />
+            ) : (
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <ul>
+                  {righe.map((r) => (
+                    <Riga key={r.id} voce={r} attiva={largo && r.id === voce?.id} scelta={scelte.has(r.id)}
+                      onScegli={() => setScelte((s) => { const n = new Set(s); if (!n.delete(r.id)) n.add(r.id); return n; })}
+                      onApri={() => { if (r.id !== voce?.id) prova(() => { setModifiche(null); setAperta(r); }); }} />
+                  ))}
+                </ul>
+                {altre > 0 && (
+                  <div className="p-3 text-center text-sm text-muted-foreground">
+                    {limite < MASSIMO
+                      ? <Button variant="outline" onClick={() => setLimite((l) => l + PASSO)}>Mostra altre {altre}</Button>
+                      : "Ce ne sono altre più vecchie: usa la ricerca per trovarle."}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {largo && (
+            <section aria-label="Email aperta" className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card">
+              {dettaglio() || <p className="m-auto p-8 text-center text-sm text-muted-foreground">Scegli un&apos;email dall&apos;elenco.</p>}
+            </section>
+          )}
+        </div>
+      )}
+
+      {!largo && (
+        <Sheet open={!!voce && !!stato} onOpenChange={(o) => { if (!o && !occupato) prova(() => { setModifiche(null); setAperta(null); }); }}>
+          <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl">{dettaglio(SheetTitle)}</SheetContent>
+        </Sheet>
+      )}
+
+      <Conferma open={domanda.aperta} onOpenChange={(o) => setDomanda((d) => ({ ...d, aperta: o }))} onConferma={conferma}
+        distruttiva={!inviando}
+        etichetta={inviando ? "Approva e invia" : "Scarta"}
+        titolo={<span className="leading-snug wrap-anywhere">
+          {domanda.massa
+            ? `${inviando ? "Inviare" : "Scartare"} ${plurale(domanda.voci.length, "email", "email")}?`
+            : `${inviando ? "Inviare l'email a" : "Scartare l'email per"} ${prima?.destinatario}?`}
+        </span>}
+        descrizione={<span className="wrap-anywhere">
+          {domanda.massa && <>{inviando ? "A" : "Per"}: {nomi(domanda.voci)}. </>}
+          {inviando && indirizzo && <>All&apos;indirizzo <strong className="text-foreground">{indirizzo}</strong>. </>}
+          {inviando && "Parte subito e non si può annullare."}
+          {inviando && conAvviso > 0 && ` ${conAvviso === 1 ? "Una ha un avviso e non parte" : `${conAvviso} hanno un avviso e non partono`}: vanno aperte e controllate.`}
+        </span>}>
+        {!inviando && (
+          <div className="space-y-1.5">
+            <Label htmlFor={idMotivo}>Motivo (facoltativo)</Label>
+            <Textarea id={idMotivo} value={motivo} maxLength={1000} onChange={(e) => setMotivo(e.target.value)} />
+          </div>
+        )}
+      </Conferma>
+
+      <Conferma open={inAttesa.aperto} onOpenChange={(o) => setInAttesa((a) => ({ ...a, aperto: o }))}
+        titolo="Hai modifiche non salvate" descrizione="Se continui, ciò che hai cambiato in questa email va perso."
+        etichetta="Continua senza salvare" distruttiva onConferma={() => { setModifiche(null); inAttesa.poi(); }} />
+    </div>
+  );
+}
+
+function Riga({ voce, attiva, scelta, onScegli, onApri }: {
+  voce: Voce;
+  attiva: boolean;
+  scelta: boolean;
+  onScegli: () => void;
+  onApri: () => void;
+}) {
+  const quando = voce.inviata_il ?? voce.creata_il;
+  return (
+    // la barra a sinistra dice quale è aperta: lo sfondo da solo si vede appena
+    <li className={cn("flex border-b last:border-b-0", attiva && "bg-muted shadow-[inset_3px_0_0_var(--primary)]")}>
+      {voce.azioni.length > 0 && (
+        <label className="flex shrink-0 justify-center pt-3.5 pl-4 pointer-coarse:w-11 pointer-coarse:pl-0">
+          <input type="checkbox" className="size-4 accent-primary" checked={scelta} onChange={onScegli} aria-label={`Seleziona ${voce.destinatario}`} />
+        </label>
+      )}
+      <button type="button" onClick={onApri} aria-current={attiva || undefined}
+        className="min-w-0 flex-1 space-y-0.5 px-3 py-3 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+        <span className="flex items-baseline justify-between gap-3">
+          <span className="truncate font-medium">{voce.destinatario}</span>
+          {quando && <span className="shrink-0 text-xs text-muted-foreground">{dataRelativa(quando)}</span>}
+        </span>
+        <span className="block truncate text-muted-foreground">{voce.oggetto || "Senza oggetto"}</span>
+        {(voce.etichetta || voce.avviso || voce.errore) && (
+          <span className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+            {voce.etichetta && <Badge variant="outline">{voce.etichetta}</Badge>}
+            {voce.errore ? <Segno testo={voce.stato === "inviata" ? "Non a tutti" : "Invio non riuscito"} className="text-destructive" />
+              : voce.avviso && <Segno testo="Da controllare" className="text-warning" />}
+          </span>
+        )}
+      </button>
+    </li>
+  );
+}
+
+function Segno({ testo, className }: { testo: string; className: string }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1", className)}>
+      <AlertTriangle size={12} aria-hidden="true" /> {testo}
+    </span>
+  );
+}

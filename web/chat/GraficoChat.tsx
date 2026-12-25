@@ -86,7 +86,8 @@ export function GraficoChat({ testo }: { testo: string }) {
       {!vuoto && (
         <details className="mt-2 text-xs text-muted-foreground">
           <summary className="select-none hover:text-foreground pointer-coarse:py-3.5">Vedi i numeri</summary>
-          <table className="mt-2 w-full border-collapse">
+          <div className="mt-2 overflow-x-auto">
+          <table className="w-full border-collapse">
             <thead>
               <tr>
                 <th className="border-b border-border px-2 py-1 text-left font-medium" />
@@ -102,6 +103,7 @@ export function GraficoChat({ testo }: { testo: string }) {
               ))}
             </tbody>
           </table>
+          </div>
         </details>
       )}
     </figure>

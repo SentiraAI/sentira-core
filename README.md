@@ -168,6 +168,10 @@ record = partial(condiviso.record, db=db, cost_usd=_cost_usd)
 complete = partial(condiviso.complete, record=record)
 ```
 
+`GET /api/usage/stats`, la route che legge `<ConsumoAI>`:
+`app.include_router(condiviso.crea_router(db, PRICING), dependencies=protected)`
+(`colonna_data="created_at"` se la colonna non si chiama `ts`).
+
 `db` espone `get_session()` e il modello `AiUsage` dell'applicazione.
 I binding `partial` passano le dipendenze senza configurazione globale del core.
 Schema, timestamp, fallback tariffario, riepiloghi HTTP e conversione EUR
@@ -197,6 +201,36 @@ modelli gpt-5.6/gpt-6 le function tool funzionano solo così, e ometterlo dà un
 rifiuta il parametro, riprova una volta senza. Un JSON malformato o troncato
 solleva `ValueError`, come `leggi_json` quando la risposta non contiene un
 oggetto. Budget, effort delle altre chiamate e prompt restano nell'app.
+
+## `sentira_core.posta`
+
+Le email preparate dal sistema che partono solo con il sì di una persona. Stessi stati
+(`da_approvare`, `rimandata`, `inviata`, `scartata`, `errore`), stesse route e stessa
+pagina in ogni app; tabelle, regole e invio restano nell'app.
+
+```python
+from sentira_core.posta import Voce, crea_posta
+
+posta = crea_posta(elenco=_elenco, conta=_conta, leggi=_leggi, modifica=_modifica,
+                   approva=_approva, scarta=_scarta,
+                   rimanda=_rimanda, ripristina=_ripristina,      # se l'app li ha
+                   chi=require_ruolo("approvatore"))              # se l'app ha i ruoli
+app.include_router(posta.router, dependencies=protected)          # /api/posta
+```
+
+Le firme delle funzioni sono in cima al modulo. Dicono di no con
+`HTTPException(409, "il perché in italiano")`: quel testo arriva a schermo. Da sapere:
+
+- Una decisione alla volta, con lo stato riletto prima di agire: un doppio clic invia una
+  volta sola, la seconda richiesta prende 409. È un lock di processo: un solo worker.
+- `approva` riesce solo se dopo la voce risulta `inviata`; altrimenti è un errore, col testo
+  di `voce.errore`. Una `inviata` con `errore` è partita, ma non a tutti.
+- Con l'approvazione parte il testo che c'era a schermo; `modifica` riceve solo i campi cambiati.
+- In massa una voce con `avviso` non parte: va aperta e letta.
+- `azioni` di una voce la decide il core dallo stato; l'app la scrive solo se per lei è
+  diverso (`azioni=[]`: niente bottoni).
+- `cerca` conviene guardi anche `etichetta`: è il modo di filtrare per tipo o priorità.
+- `id` sta nell'URL: niente `/`. Un `id` che non esiste, anche malformato, è `None` da `leggi`.
 
 ## `sentira_core.web`
 
@@ -384,6 +418,7 @@ guscio si fa una volta qui.
 | `sentira-core/consumo` | `<ConsumoAI etichette intestazione className>`: spesa AI in € (mese, storico 6/12/24 mesi, per funzione, totali). Legge `GET /api/usage/stats`, che l'app serve con `sentira_core.ai_usage.usage_stats(db, PRICING, mesi=…, colonna_data=…)`; cambio `AI_USD_TO_EUR` (default 0.86) |
 | `sentira-core/tutorial` | per le demo: `<TestataDemo passi chiave ripristino>` nella prop `testata` del `Guscio` (avviso, tutorial che si propone la prima volta, ripristino con `POST /api/demo/ripristina`) e `<Tutorial>` da solo. Un `Passo` illumina un elemento (`dove`) e con `fatto` aspetta che l'utente lo faccia davvero. Lo sfondo del tutorial sta sopra i dialog: ciò che si illumina va in pagina, non in un `Dialog` |
 | `sentira-core/elenco` | `<Elenco righe testo unita schede filtri perPagina>`: per ogni elenco lungo. Schede col contatore, ricerca (tutte le parole, senza accenti), filtri a menu, pagine da 25, stato vuoto con «Azzera». Le righe le disegna l'app: `children` riceve quelle della pagina. `type Filtro` = `{ nome, voci, vale }`. Filtra nel browser: fino a qualche migliaio di righe |
+| `sentira-core/posta` | `<Posta titolo descrizione extra editor schede>`: la pagina delle email da approvare, servita da `sentira_core.posta`. `extra(voce, ricarica, salva)` aggiunge un blocco dell'app nel dettaglio (`salva()` salva prima ciò che è a schermo, es. per un invio di prova), `editor({ valore, onCambia, voce })` sta al posto del campo di testo e disegna anche le voci in sola lettura, `schede` sono schede in più. `?id=` apre una voce. `<PostaInBreve quante href>` per la home, `useConteggioPosta()` per il menu |
 | `sentira-core/stili.css` | `@theme inline` (token → utility, comprese sidebar e grafici), `tw-animate-css`, `dark:` legato al tema dell'app (`data-theme`) e non a quello del computer, `@layer base`, `.prosa`, il tema Sentira di default (rame su grafite, scuro e chiaro). I contrasti li misura `tests/test_stile.py` |
 
 Nell'app, una volta:
@@ -477,7 +512,10 @@ le app tolgono `AppSidebar`, `CockpitHeader`, `ParticlesCanvas` e i token copiat
 sempre da `SESSION_SECRET` e password; in produzione senza password 503; `proteggi` rifiuta i corpi oltre
 6 MB; niente dati personali negli errori SQL e di `leggi_json`. **Al rilascio tutte le sessioni aperte
 cadono una volta**: si rientra con la stessa password. In `web/` cambia solo il `Login`: «Password errata»
-esce solo sul 401, gli altri errori dicono cosa succede).
+esce solo sul 401, gli altri errori dicono cosa succede), `v20` a `1.13.0`
+(design più semplice, regole in [DESIGN.md](DESIGN.md): via le decorazioni e la prop `sfondo` del `Login`,
+`Intestazione` in ogni pagina, menu a gruppi, `.prosa` al posto di `prose`, toast nel tema dell'app;
+`sentira_core.posta` e `sentira-core/posta`, le email da approvare; `ai_usage.crea_router`).
 Confronto, criteri di ammissione e passaggi di aggiornamento:
 [migrazione v5](docs/migrazione-v5.md).
 

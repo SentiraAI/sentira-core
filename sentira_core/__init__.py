@@ -9,6 +9,7 @@ niente che riguardi un cliente specifico.
     sentira_core.auth      auth a password singola con cookie firmato HMAC
     sentira_core.ai_usage  costo token, consumo non bloccante, risposte strutturate
     sentira_core.chat      chat sui dati: motore SSE, tool, grafici, regole del prompt
+    sentira_core.posta     email da approvare: stati, route, un solo invio per voce
     sentira_core.web       frontend statico Next.js, protetto dal path traversal
     sentira_core.scheduler APScheduler: avvio, spegnimento, job protetti
     sentira_core.tempo     oggi/adesso sul fuso di Roma
@@ -22,4 +23,4 @@ due progetti**. Codice messo qui "perché prima o poi servirà" diventa un vinco
 per tutti senza essere utile a nessuno.
 """
 
-__version__ = "1.12.0"
+__version__ = "1.13.0"

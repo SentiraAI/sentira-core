@@ -21,12 +21,14 @@ interface Props {
   attiva: number | null;
   onSeleziona: (id: number) => void;
   onNuova: () => void;
+  /** La conversazione aperta non c'è più: si svuota la vista, il pannello resta. */
+  onEliminata: () => void;
   onRegistraAggiorna: (fn: () => void) => void;
   testata?: ReactNode;
   className?: string;
 }
 
-export function PannelloSessioni({ attiva, onSeleziona, onNuova, onRegistraAggiorna, testata, className }: Props) {
+export function PannelloSessioni({ attiva, onSeleziona, onNuova, onEliminata, onRegistraAggiorna, testata, className }: Props) {
   const [sessioni, setSessioni] = useState<Sessione[]>([]);
   const [cerca, setCerca] = useState("");
   const [caricamento, setCaricamento] = useState(false);
@@ -63,8 +65,8 @@ export function PannelloSessioni({ attiva, onSeleziona, onNuova, onRegistraAggio
       return;
     }
     setSessioni((prev) => prev.filter((s) => s.id !== id));
-    if (attiva === id) onNuova();
-  }, [attiva, onNuova]);
+    if (attiva === id) onEliminata();
+  }, [attiva, onEliminata]);
 
   const eliminaTutte = useCallback(async () => {
     try {
@@ -74,8 +76,8 @@ export function PannelloSessioni({ attiva, onSeleziona, onNuova, onRegistraAggio
       return;
     }
     setSessioni([]);
-    onNuova();
-  }, [onNuova]);
+    onEliminata();
+  }, [onEliminata]);
 
   const iniziaRinomina = useCallback((s: Sessione) => {
     setRinomina(s.id);
@@ -154,7 +156,10 @@ export function PannelloSessioni({ attiva, onSeleziona, onNuova, onRegistraAggio
                       onBlur={() => salvaRinomina(s.id)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") salvaRinomina(s.id);
-                        if (e.key === "Escape") setRinomina(null);
+                        if (e.key === "Escape") {
+                          e.stopPropagation(); // su mobile chiuderebbe anche il pannello
+                          setRinomina(null);
+                        }
                       }}
                       className="m-1 flex-1"
                     />

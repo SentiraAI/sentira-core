@@ -272,11 +272,11 @@ export function Chat({ chiaveSessione, testata }: Props) {
             <SheetTitle className="sr-only">Conversazioni</SheetTitle>
             <PannelloSessioni attiva={sessionId} onRegistraAggiorna={registraAggiorna}
               onSeleziona={(id) => { seleziona(id); setElencoAperto(false); }}
-              onNuova={() => { nuova(); setElencoAperto(false); }} />
+              onNuova={() => { nuova(); setElencoAperto(false); }} onEliminata={nuova} />
           </SheetContent>
         </Sheet>
       ) : (
-        <PannelloSessioni attiva={sessionId} onSeleziona={seleziona} onNuova={nuova}
+        <PannelloSessioni attiva={sessionId} onSeleziona={seleziona} onNuova={nuova} onEliminata={nuova}
           onRegistraAggiorna={registraAggiorna} testata={testata} className="w-72 shrink-0 border-r" />
       )}
 

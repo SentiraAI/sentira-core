@@ -8,6 +8,8 @@ import json
 import logging
 from datetime import date, datetime, timezone
 
+from fastapi import APIRouter, Query
+
 from . import env, serie
 
 log = logging.getLogger("ai_usage")
@@ -213,3 +215,15 @@ def usage_stats(db, pricing: dict, *, mesi: int = 6, colonna_data: str = "ts",
                         "cache_write_per_1m": v[2], "output_per_1m": v[3]}
                     for m, v in pricing.items()},
     }
+
+
+def crea_router(db, pricing: dict, *, colonna_data: str = "ts") -> APIRouter:
+    """`GET /api/usage/stats?mesi=6`, ciò che legge `<ConsumoAI>`. Va dietro il login:
+    `app.include_router(ai_usage.crea_router(db, PRICING), dependencies=protected)`."""
+    router = APIRouter()
+
+    @router.get("/api/usage/stats")
+    def stats(mesi: int = Query(6, ge=1, le=24)) -> dict:
+        return usage_stats(db, pricing, mesi=mesi, colonna_data=colonna_data)
+
+    return router
