@@ -36,14 +36,16 @@ export interface Modifiche { id: string; campi: Campi; base: Campi }
 export function scrivi(voce: Voce, modifiche: Modifiche | null, campo: Campo, valore: string): Modifiche {
   const { campi, base } = modifiche?.id === voce.id ? modifiche : { campi: {}, base: {} };
   const vero = voce[campo] ?? "";
-  // finché a schermo c'è il testo vero, è quello che si sta leggendo
-  const partenza = campi[campo] === undefined || campi[campo] === vero ? vero : base[campo];
+  // finché a schermo c'è il testo vero, spazi ai bordi a parte, è quello che si sta leggendo
+  const partenza = (campi[campo] ?? vero).trim() === vero.trim() ? vero : base[campo];
   return { id: voce.id, campi: { ...campi, [campo]: valore }, base: { ...base, [campo]: partenza } };
 }
 
 /** L'email com'è stata letta: il server non la salva e non la invia se nel frattempo è cambiata. */
 export function letta(voce: Voce, modifiche: Modifiche | null): Required<Campi> & { avviso: string | null } {
-  const toccati = Object.keys(daSalvare(voce, scritti(voce, modifiche))) as Campo[];
+  const campi = scritti(voce, modifiche);
+  // uno spazio in fondo non si vede e l'app può toglierlo salvando: il testo letto è lo stesso
+  const toccati = (Object.keys(campi) as Campo[]).filter((c) => campi[c]?.trim() !== (voce[c] ?? "").trim());
   const partenza = Object.fromEntries(toccati.map((c) => [c, modifiche?.base[c]]));
   return { ...aSchermo(voce, partenza), avviso: voce.avviso };
 }

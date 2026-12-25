@@ -140,8 +140,8 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
   const inMassa = azioniComuni(selezionate);
   const sporcaScelta = sporca && selezionate.some((v) => v.id === voce?.id);
   const selezionabili = righe.filter((r) => r.azioni.length > 0);
-  const aSchermoOra = useRef(voce?.id);
-  useEffect(() => { aSchermoOra.current = voce?.id; });
+  const aSchermoOra = useRef(voce);
+  useEffect(() => { aSchermoOra.current = voce; });
 
   useEffect(() => {
     if (!idUrl) return;
@@ -206,10 +206,12 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
   };
 
   const scriviCampo = (campo: Campo, valore: string) => {
-    // un editor può rispondere tardi (una riscrittura), quando a schermo c'è già un'altra email
-    if (!voce || aSchermoOra.current !== voce.id) return;
-    setAperta((a) => a ?? voce);
-    setModifiche((m) => scrivi(voce, m, campo, valore));
+    // un editor può rispondere tardi (una riscrittura): a schermo può esserci un'altra email,
+    // o la stessa già salvata, e si riparte da quella
+    const ora = aSchermoOra.current;
+    if (!voce || ora?.id !== voce.id) return;
+    setAperta((a) => a ?? ora);
+    setModifiche((m) => scrivi(ora, m, campo, valore));
   };
 
   /** La voce com'è adesso sul server, nell'elenco e nel dettaglio. */

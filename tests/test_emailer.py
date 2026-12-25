@@ -4,6 +4,9 @@ Nessun test tocca la rete: httpx viene sostituito. Mandare una email vera da una
 suite di test significherebbe, prima o poi, mandarla a un cliente.
 """
 
+import re
+import time
+
 import pytest
 
 from sentira_core import emailer
@@ -151,3 +154,50 @@ def test_firma_storica_con_parametri_per_nome(cattura):
 
 def test_render_template_firma_storica():
     assert emailer.render_template("Ciao {{n}}", {"n": "Mauro"}) == "Ciao Mauro"
+
+
+@pytest.mark.parametrize("testo, tag, voci", [
+    ("Ecco i documenti:\n- patente\n- visura", "ul", ["patente", "visura"]),
+    ("Ecco i documenti:\n* patente\n* visura", "ul", ["patente", "visura"]),
+    ("Come si fa:\n1. firma\n2. rispedisci", "ol", ["firma", "rispedisci"]),
+])
+def test_elenco_attaccato_al_paragrafo(testo, tag, voci):
+    """L'anteprima lo mostra come elenco: nell'email le voci finivano in fila nel paragrafo."""
+    html = emailer.testo_in_html(testo)
+    assert f"<{tag}>" in html and "<br>" not in html
+    for voce in voci:
+        assert f"<li>{voce}</li>" in html
+
+
+def test_a_capo_tabelle_e_numeri_nel_testo_restano_giusti():
+    assert "Buongiorno,<br>\ncome d&#x27;accordo" in emailer.testo_in_html(
+        "Buongiorno,\ncome d'accordo").replace("'", "&#x27;")
+    html = emailer.testo_in_html("| Auto | Canone |\n|---|---|\n| Panda | 200 |\n\n- uno\n- due\n- tre")
+    assert "<td>Panda</td>" in html and html.count("<ul>") == 1 and html.count("<li>") == 3
+    # un anno a inizio riga non apre un elenco, come in CommonMark
+    assert "<ol" not in emailer.testo_in_html("Ci vediamo nel\n2027. A presto")
+
+
+@pytest.mark.parametrize("testo, resta", [
+    ("Ciao ![logo](https://x.test/p.gif) Mario", "logo"),
+    ("Ciao ![](https://x.test/p.gif) Mario", "Mario"),
+    ('Ciao ![a > "b"](https://x.test/p.gif "c > d") Mario', "a &gt; &quot;b&quot;"),
+    ("Ciao ![logo][l] Mario\n\n[l]: https://x.test/p.gif", "logo"),
+    ("[![logo](https://x.test/p.gif)](https://b.test) Mario", "logo"),
+    ('Ciao\n{: style="background:url(https://x.test/p.gif)"}\n\nMario', "Mario"),
+    ('**Ciao**{: style="background:url(https://x.test/p.gif)"} Mario', "Mario"),
+    ('Ciao Mario\n\n``` {: style="background:url(https://x.test/p.gif)"}\nx\n```', "Mario"),
+])
+def test_il_testo_non_puo_caricare_immagini_remote(testo, resta):
+    """Un'immagine remota direbbe a chi l'ha messa che la mail è stata aperta."""
+    html = emailer.testo_in_html(testo).split(">", 1)[1]   # senza il contenitore, che ha il suo style
+    assert resta in html
+    assert "<img" not in html and not re.search(r"<[^>]*(style|p\.gif)", html)
+
+
+@pytest.mark.parametrize("riga", ["a" * 100_000, "a " * 50_000, " " * 100_000, "\u00a0" * 100_000,
+                                  "1" * 100_000, "a\n-" + " " * 100_000])
+def test_una_riga_lunghissima_non_blocca(riga):
+    inizio = time.monotonic()
+    emailer.testo_in_html(riga + "\n" + riga)
+    assert time.monotonic() - inizio < 1

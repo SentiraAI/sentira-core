@@ -42,6 +42,15 @@ test("ciò che si è letto è il testo da cui si è partiti, anche se l'elenco s
   assert.equal(letta(voce("2"), m).corpo, "Testo");
 });
 
+test("uno spazio ai bordi non fa sembrare cambiata l'email", () => {
+  const prima = voce("1", { modificabili: ["email"], email: "vecchio@b.it" });
+  let m = scrivi(prima, null, "email", "nuovo@b.it ");
+  const salvata = voce("1", { modificabili: ["email"], email: "nuovo@b.it" }); // l'app ha tolto lo spazio
+  assert.equal(letta(salvata, m).email, "nuovo@b.it");
+  m = scrivi(salvata, m, "email", "nuovo@b.it, altro@b.it");
+  assert.equal(letta(salvata, m).email, "nuovo@b.it");
+});
+
 test("ciò che si scrive durante un salvataggio riparte dal testo salvato", () => {
   const inviate = scrivi(voce("1"), null, "corpo", "Uno");
   const salvata = voce("1", { corpo: "Uno" });
