@@ -94,6 +94,8 @@ export interface PostaProps {
    *  `salva` salva prima le modifiche a schermo (es. per un invio di prova) e solleva se non riesce. */
   extra?: (voce: Voce, ricarica: () => void, salva: () => Promise<void>) => ReactNode;
   editor?: Editor;
+  /** Nella conferma, al posto di «Parte subito e non si può annullare.»: es. un invio simulato. */
+  avvisoInvio?: string;
   /** Schede in più dell'app, dopo gli stati. */
   schede?: { id: string; label: string; conteggio?: number; contenuto: ReactNode }[];
 }
@@ -105,7 +107,7 @@ export function Posta(props: PostaProps) {
   return <Suspense fallback={<LoadingState rows={4} height="h-20" />}><Pagina {...props} /></Suspense>;
 }
 
-function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps) {
+function Pagina({ titolo, descrizione, extra, editor, avvisoInvio, schede = [] }: PostaProps) {
   const idUrl = useSearchParams().get("id");
   const router = useRouter();
   const largo = useLargo();
@@ -471,7 +473,7 @@ function Pagina({ titolo, descrizione, extra, editor, schede = [] }: PostaProps)
         </span>}
         descrizione={<span className="wrap-anywhere">
           {inviando && indirizzo && <>All&apos;indirizzo <strong className="text-foreground">{indirizzo}</strong>. </>}
-          {inviando && `${domanda.massa ? "Partono" : "Parte"} subito e non si può annullare.`}
+          {inviando && (avvisoInvio ?? `${domanda.massa ? "Partono" : "Parte"} subito e non si può annullare.`)}
           {siPerdono && "Le modifiche non salvate vanno perse."}
         </span>}>
         {domanda.massa && (
