@@ -8,15 +8,15 @@ import { EmptyState, ErrorState, LoadingState } from "../ui/stati";
 import type { Voce } from "./regole";
 
 /** Per la home: le prime email da approvare, ognuna col suo «Rivedi». `href` è la pagina
- *  con `<Posta>`. */
-export function PostaInBreve({ quante = 5, href }: { quante?: number; href: string }) {
+ *  con `<Posta>`; `titolo` serve a chi approva anche altro (es. circolari). */
+export function PostaInBreve({ quante = 5, href, titolo = "Email da approvare" }: { quante?: number; href: string; titolo?: string }) {
   const { data, error, refetch } = useApi<{ righe: Voce[]; totale: number }>(`/api/posta?stato=da_approvare&limite=${quante}`);
 
   return (
     <section aria-labelledby="posta-in-breve" className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <h2 id="posta-in-breve" className="text-base font-semibold">
-          Email da approvare{data && data.totale > 0 && <span className="font-normal text-muted-foreground"> ({data.totale})</span>}
+          {titolo}{data && data.totale > 0 && <span className="font-normal text-muted-foreground"> ({data.totale})</span>}
         </h2>
         <Link href={href} className={buttonVariants({ variant: "link" })}>Vedi tutte</Link>
       </div>

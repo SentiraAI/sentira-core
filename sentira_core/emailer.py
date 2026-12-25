@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Callable
 
 import httpx
@@ -91,14 +92,23 @@ def rendi(testo: str, variabili: dict) -> str:
         raise EmailError(f"Template non valido: {e}") from e
 
 
+# python-markdown vuole una riga vuota prima di un elenco; l'anteprima (CommonMark) e chi scrive no.
+_ELENCO_ATTACCATO = re.compile(r"(?m)^(?![ \t]|[-*+] |\d+\. )(.+)\n(?=(?:[-*+]|1\.) +\S)")
+_IMMAGINE = re.compile(r'<img\b(?:[^>]*?\balt="([^"]*)")?[^>]*>')
+
+
 def _testo_in_html(testo: str) -> str:
     """Testo o markdown → HTML leggibile, con stili sicuri per le email.
 
     L'HTML grezzo nel testo si neutralizza prima del markdown: il testo arriva
     anche dall'AI e da dati esterni, e un tag passato così com'è finirebbe vivo
     nell'email (link nascosti, immagini traccianti). Basta `<`: senza, nessun
-    tag si apre, e `>` resta libero per le citazioni markdown."""
-    interno = _md.markdown(testo.replace("<", "&lt;"), extensions=["extra", "nl2br"], output_format="html5")
+    tag si apre, e `>` resta libero per le citazioni markdown. Niente `extra`: con
+    `attr_list` il testo potrebbe mettere uno `style` (e quindi un'immagine remota)."""
+    interno = _md.markdown(_ELENCO_ATTACCATO.sub(r"\1\n\n", testo.replace("<", "&lt;")),
+                           extensions=["fenced_code", "tables", "sane_lists", "nl2br"], output_format="html5")
+    # Un'immagine remota avvisa chi l'ha messa che la mail è stata aperta: resta la sua descrizione.
+    interno = _IMMAGINE.sub(lambda m: m[1] or "", interno)
     return ('<div style="font-family:system-ui,Arial,sans-serif;font-size:15px;'
             'line-height:1.5;color:#1a1a1a;max-width:600px">'
             f'{interno}</div>')
