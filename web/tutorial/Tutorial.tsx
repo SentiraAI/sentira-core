@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Loader2, X } from "lucide-react";
@@ -8,6 +8,7 @@ import { Button } from "../ui/button";
 
 const MARGINE = 10;
 const LARGHEZZA = 400;
+const ATTESA = 10_000; // ms: quanto si aspetta che una pagina finisca di caricare
 
 /** Un passo del giro. Gli agganci sono selettori CSS (di solito `[data-tour="…"]`). */
 export interface Passo {
@@ -33,7 +34,7 @@ interface Box {
 }
 
 /** L'elemento appena compare (le pagine caricano), o null dopo `ms`. */
-async function aspetta(selettore: string, ms = 10_000): Promise<HTMLElement | null> {
+async function aspetta(selettore: string, ms = ATTESA): Promise<HTMLElement | null> {
   for (const fine = Date.now() + ms; Date.now() < fine; ) {
     const el = document.querySelector<HTMLElement>(selettore);
     if (el) return el;
@@ -41,6 +42,22 @@ async function aspetta(selettore: string, ms = 10_000): Promise<HTMLElement | nu
     await new Promise((avanti) => setTimeout(avanti, 150));
   }
   return null;
+}
+
+/** Un elemento più alto dello schermo si mostra dall'inizio, sotto la testata. */
+const daCima = (altezza: number) => altezza > window.innerHeight * 0.6;
+
+function portaASchermo(el: HTMLElement) {
+  const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+  const r = el.getBoundingClientRect();
+  if (daCima(r.height)) window.scrollTo({ top: r.top + window.scrollY - 72, behavior });
+  else el.scrollIntoView({ block: "center", behavior });
+}
+
+/** Su mobile la scheda copre il fondo dello schermo: ciò che sta lì sotto non si vede. */
+function fuoriSchermo(r: DOMRect, altoScheda: number) {
+  const y = daCima(r.height) ? r.top : r.top + r.height / 2;
+  return y < 0 || y > window.innerHeight - (window.innerWidth < 640 ? altoScheda : 0);
 }
 
 /** Dove sta la scheda: sotto il bersaglio, sopra, a destra, a sinistra, altrimenti
@@ -76,6 +93,7 @@ export function Tutorial({ passi, passo, onPasso }: {
   const [cercato, setCercato] = useState<number | null>(null);
   const [misurato, setMisurato] = useState<Box | null>(null);
   const [alto, setAlto] = useState(260);
+  const scheda = useRef<HTMLDivElement>(null);
   const p = passo === null ? null : passi[passo];
   const cercando = !!p?.dove && cercato !== passo;
   const box = p?.dove && !cercando ? misurato : null;
@@ -108,10 +126,7 @@ export function Tutorial({ passi, passo, onPasso }: {
       }
       const el = p.dove ? await aspetta(p.dove) : null;
       if (annullato) return;
-      // un elemento più alto dello schermo si mostra dall'inizio, sotto la testata
-      if (el && el.offsetHeight > window.innerHeight * 0.6)
-        window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 72, behavior: "smooth" });
-      else el?.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (el) portaASchermo(el);
       setCercato(passo);
     })();
     return () => {
@@ -129,12 +144,33 @@ export function Tutorial({ passi, passo, onPasso }: {
     return () => clearInterval(timer);
   }, [p, passo, cercando, vai]);
 
-  // Segue l'elemento a ogni frame: scorrimento, caricamenti, ridimensionamenti.
+  // Segue l'elemento a ogni frame: scorrimento, caricamenti, ridimensionamenti. A passo appena
+  // iniziato i dati della pagina possono ancora arrivare e spingerlo fuori schermo: ce lo si
+  // riporta, finché chi guarda non scorre, tocca o preme un tasto. Da lì lo scorrimento è suo.
   useEffect(() => {
     if (!p?.dove || cercando) return;
     let frame = 0;
+    let insegui = true;
+    const fine = performance.now() + ATTESA;
+    let y = NaN;
+    let fermoDa = 0;
+    const ctrl = new AbortController();
+    for (const gesto of ["wheel", "touchmove", "pointerdown", "keydown"])
+      window.addEventListener(gesto, () => { insegui = false; }, { capture: true, passive: true, signal: ctrl.signal });
+
     const misura = () => {
-      const r = document.querySelector(p.dove!)?.getBoundingClientRect();
+      const el = document.querySelector<HTMLElement>(p.dove!);
+      const r = el?.getBoundingClientRect();
+      const ora = performance.now();
+      if (r?.top !== y) {
+        y = r?.top ?? NaN;
+        fermoDa = ora;
+      }
+      // fermo da un po': né uno scorrimento in corso né un elenco che sta crescendo
+      if (insegui && ora < fine && ora - fermoDa > 150 && el && r && r.width > 0 && fuoriSchermo(r, scheda.current?.offsetHeight ?? 0)) {
+        portaASchermo(el);
+        fermoDa = ora;
+      }
       const nuovo = r && r.width > 0 ? { top: r.top - 6, left: r.left - 6, width: r.width + 12, height: r.height + 12 } : null;
       setMisurato((b) =>
         b && nuovo && b.top === nuovo.top && b.left === nuovo.left && b.width === nuovo.width && b.height === nuovo.height
@@ -144,7 +180,10 @@ export function Tutorial({ passi, passo, onPasso }: {
       frame = requestAnimationFrame(misura);
     };
     frame = requestAnimationFrame(misura);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      ctrl.abort();
+    };
   }, [p, cercando]);
 
   useEffect(() => {
@@ -162,6 +201,7 @@ export function Tutorial({ passi, passo, onPasso }: {
   // L'altezza vera della scheda, per metterla dove ci sta: cambia con il testo del passo.
   const misuraScheda = useCallback(
     (nodo: HTMLDivElement | null) => {
+      scheda.current = nodo;
       if (nodo) setAlto(nodo.offsetHeight);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

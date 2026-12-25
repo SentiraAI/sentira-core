@@ -1,13 +1,14 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { AlertTriangle, Mail, Search, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, createClient, getJson, messaggio, postJson } from "../api/cliente";
 import { dataRelativa, plurale } from "../formato";
 import { Intestazione } from "../layout/Intestazione";
 import { aggiornaConteggi } from "../layout/useConteggio";
+import { useNonSalvato } from "../layout/useNonSalvato";
 import { Conferma } from "../ui/Conferma";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -19,7 +20,7 @@ import { Textarea } from "../ui/textarea";
 import { cn } from "../ui/utils";
 import { Dettaglio, Rimanda, type Editor } from "./Dettaglio";
 import {
-  altraPagina, aSchermo, azioniComuni, daSalvare, destinatari, dopoSalvataggio, esitoIgnoto, letta, scritti, scrivi, vicina,
+  aSchermo, azioniComuni, daSalvare, destinatari, dopoSalvataggio, esitoIgnoto, letta, scritti, scrivi, vicina,
   type Azione, type Campo, type Modifiche, type Stato, type Voce,
 } from "./regole";
 
@@ -109,7 +110,6 @@ export function Posta(props: PostaProps) {
 
 function Pagina({ titolo, descrizione, extra, editor, avvisoInvio, schede = [] }: PostaProps) {
   const idUrl = useSearchParams().get("id");
-  const router = useRouter();
   const largo = useLargo();
   const idMotivo = useId();
   // null finché non si sa in quale scheda sta la voce di ?id=
@@ -125,7 +125,6 @@ function Pagina({ titolo, descrizione, extra, editor, avvisoInvio, schede = [] }
   const [bloccate, setBloccate] = useState<string[]>([]);
   const [avanzamento, setAvanzamento] = useState<string | null>(null);
   const [fallite, setFallite] = useState<{ nome: string; errore: string }[]>([]);
-  const [inAttesa, setInAttesa] = useState<{ aperto: boolean; poi: () => void }>({ aperto: false, poi: () => {} });
   const [domanda, setDomanda] = useState<{ aperta: boolean; azione: "approva" | "scarta"; voci: Voce[]; massa: boolean }>(
     { aperta: false, azione: "approva", voci: [], massa: false });
   const [motivo, setMotivo] = useState("");
@@ -142,6 +141,10 @@ function Pagina({ titolo, descrizione, extra, editor, avvisoInvio, schede = [] }
   const inMassa = azioniComuni(selezionate);
   const sporcaScelta = sporca && selezionate.some((v) => v.id === voce?.id);
   const selezionabili = righe.filter((r) => r.azioni.length > 0);
+  const { prova, conferma: confermaPerdere } = useNonSalvato(sporca, {
+    scarta: () => setModifiche(null),
+    descrizione: "Se continui, ciò che hai cambiato in questa email va perso.",
+  });
   const aSchermoOra = useRef(voce);
   useEffect(() => { aSchermoOra.current = voce; });
 
@@ -173,34 +176,6 @@ function Pagina({ titolo, descrizione, extra, editor, avvisoInvio, schede = [] }
     const t = setTimeout(() => { setCerca(scritto.trim()); setLimite(PASSO); }, 300);
     return () => clearTimeout(t);
   }, [scritto]);
-
-  useEffect(() => {
-    if (!sporca) return;
-    const ferma = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", ferma);
-    return () => window.removeEventListener("beforeunload", ferma);
-  }, [sporca]);
-
-  // I link dell'app cambiano pagina senza passare da beforeunload. In cattura, prima di next/link.
-  useEffect(() => {
-    if (!sporca) return;
-    const ferma = (e: MouseEvent) => {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const link = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href]") : null;
-      if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
-      const verso = altraPagina(link.href, window.location.href);
-      if (!verso) return;
-      e.preventDefault();
-      e.stopPropagation();
-      setInAttesa({ aperto: true, poi: () => { setModifiche(null); router.push(verso); } });
-    };
-    window.addEventListener("click", ferma, true);
-    return () => window.removeEventListener("click", ferma, true);
-  }, [sporca, router]);
-
-  /** `poi` subito, o dopo aver chiesto se perdere le modifiche. A buttarle è `poi`, quando
-   *  riesce: fino ad allora si può sempre tornare indietro. */
-  const prova = (poi: () => void, tocca = sporca) => (tocca ? setInAttesa({ aperto: true, poi }) : poi());
 
   const vaiA = (id: string) => {
     if (id === scheda) return;
@@ -495,9 +470,7 @@ function Pagina({ titolo, descrizione, extra, editor, avvisoInvio, schede = [] }
         {avanzamento && <p role="status" className="text-sm text-muted-foreground tabular-nums">{avanzamento}</p>}
       </Conferma>
 
-      <Conferma open={inAttesa.aperto} onOpenChange={(o) => setInAttesa((a) => ({ ...a, aperto: o }))}
-        titolo="Hai modifiche non salvate" descrizione="Se continui, ciò che hai cambiato in questa email va perso."
-        etichetta="Continua senza salvare" distruttiva onConferma={() => inAttesa.poi()} />
+      {confermaPerdere}
     </div>
   );
 }

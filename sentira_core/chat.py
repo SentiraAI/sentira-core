@@ -577,7 +577,8 @@ class Chat:
         @router.post("/api/chat")
         def chat(body: ChatIn):
             if not os.environ.get("OPENAI_API_KEY"):
-                raise HTTPException(503, detail="OPENAI_API_KEY non configurata")
+                log.error("OPENAI_API_KEY non configurata: la chat non risponde")
+                raise HTTPException(503, detail="L'assistente non è ancora attivo: avvisa chi segue l'app")
             return StreamingResponse(self.turno(body.message, body.session_id),
                                      media_type="text/event-stream",
                                      headers={"Cache-Control": "no-cache",

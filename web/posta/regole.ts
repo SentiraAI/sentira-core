@@ -94,16 +94,6 @@ export function esitoIgnoto(status: number | null): boolean {
   return status === null || [0, 500, 502, 504, 520, 524].includes(status);
 }
 
-/** Dove porta un link, se lascia questa pagina restando nell'app; null se non la lascia o se
- *  se ne occupa il browser (un altro sito, un file sotto /api). */
-export function altraPagina(href: string, qui: string): string | null {
-  const verso = new URL(href, qui);
-  const ora = new URL(qui);
-  if (verso.origin !== ora.origin || verso.pathname.startsWith("/api/")) return null;
-  if (verso.pathname === ora.pathname && verso.search === ora.search) return null;
-  return verso.pathname + verso.search + verso.hash;
-}
-
 /** I destinatari da leggere prima di confermare, uno per riga: i primi cinque e quanti altri. */
 export function destinatari(voci: Pick<Voce, "destinatario" | "email">[], conIndirizzo = false): string[] {
   const righe = voci.slice(0, 5).map((v) => (conIndirizzo && v.email ? `${v.destinatario} <${v.email}>` : v.destinatario));

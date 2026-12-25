@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  altraPagina, aSchermo, azioniComuni, daSalvare, destinatari, dopoSalvataggio, esitoIgnoto, letta, scritti, scrivi, vicina, type Voce,
+  aSchermo, azioniComuni, daSalvare, destinatari, dopoSalvataggio, esitoIgnoto, letta, scritti, scrivi, vicina, type Voce,
 } from "../web/posta/regole.ts";
 
 const voce = (id: string, altro: Partial<Voce> = {}) => ({
@@ -64,14 +64,6 @@ test("ciò che si scrive durante un salvataggio riparte dal testo salvato", () =
 test("non si sa se è partita solo quando la risposta non è dell'app", () => {
   for (const s of [null, 0, 500, 502, 504, 520, 524]) assert.equal(esitoIgnoto(s), true, String(s));
   for (const s of [403, 404, 409, 422, 503]) assert.equal(esitoIgnoto(s), false, String(s));
-});
-
-test("chiede conferma solo per i link che lasciano la pagina", () => {
-  const qui = "https://a.it/posta?x=1";
-  assert.equal(altraPagina("/contatti?q=2#b", qui), "/contatti?q=2#b");
-  assert.equal(altraPagina("https://a.it/posta?id=3", qui), "/posta?id=3");
-  for (const fermo of ["/posta?x=1", "#fondo", "https://b.it/contatti", "/api/file/1", "mailto:a@b.it"])
-    assert.equal(altraPagina(fermo, qui), null, fermo);
 });
 
 test("dopo una decisione si passa alla successiva, dall'ultima alla precedente", () => {

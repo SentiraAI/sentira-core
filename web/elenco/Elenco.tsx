@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -8,6 +9,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { EmptyState } from "../ui/stati";
 import { cn } from "../ui/utils";
 import { dallIndirizzo, filtra, impagina, nellIndirizzo as scriviIndirizzo, type Filtro } from "./filtra";
+
+/** Avvisa quando cambiano i parametri dell'indirizzo. A parte, dentro il suo <Suspense>:
+ *  useSearchParams fermerebbe l'export statico della pagina intera. */
+function SegueIndirizzo({ onCambia }: { onCambia: () => void }) {
+  const search = useSearchParams().toString();
+  const avvisa = useRef(onCambia);
+  useEffect(() => { avvisa.current = onCambia; });
+  useEffect(() => avvisa.current(), [search]);
+  return null;
+}
 
 /** Un elenco lungo che resta leggibile: schede col contatore, ricerca, filtri e pagine.
  *  Le righe le disegna l'app (`children` riceve quelle della pagina): lista, tabella o card. */
@@ -34,6 +45,8 @@ export function Elenco<T>({ righe, testo, unita, segnaposto = "Cerca", schede, f
   const [n, setN] = useState(0);
   const cima = useRef<HTMLDivElement>(null);
   const [letto, setLetto] = useState(false);
+  // ricerca, scheda e pagina che l'elenco ha già letto o scritto nell'indirizzo
+  const noti = useRef("");
 
   const trovate = filtra(righe, cerca, testo, filtri, scelte);
   const inScheda = schede && scheda ? trovate.filter((r) => schede.di(r) === scheda) : trovate;
@@ -41,23 +54,32 @@ export function Elenco<T>({ righe, testo, unita, segnaposto = "Cerca", schede, f
   // finché le righe non ci sono, la pagina scritta nell'indirizzo resta quella
   const nPagina = righe.length ? pagina : n;
 
-  // Non nello stato iniziale: l'HTML statico non conosce l'indirizzo e il primo disegno deve
-  // essere uguale. In un layout effect si aggiorna prima che si veda.
-  useLayoutEffect(() => {
-    if (!nellIndirizzo) return;
+  /** L'elenco com'è scritto nell'indirizzo, se non è già quello a schermo. */
+  function leggi() {
     const s = dallIndirizzo(window.location.search, schede?.voci.map((v) => v.id) ?? []);
+    const nuovi = scriviIndirizzo("", s);
+    if (letto && nuovi === noti.current) return;
+    noti.current = nuovi;
     setCerca(s.cerca);
     setScheda(s.scheda);
     setN(s.n);
+    setScelte({});
     setLetto(true);
-    // solo all'apertura: poi è l'elenco a scrivere l'indirizzo
+  }
+
+  // Non nello stato iniziale: l'HTML statico non conosce l'indirizzo e il primo disegno deve
+  // essere uguale. In un layout effect si aggiorna prima che si veda. Poi ci pensa <SegueIndirizzo>.
+  useLayoutEffect(() => {
+    if (nellIndirizzo) leggi();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (!nellIndirizzo || !letto) return;
     const { pathname, search, hash } = window.location;
-    const nuovo = scriviIndirizzo(search, { cerca, scheda, n: nPagina });
+    const stato = { cerca, scheda, n: nPagina };
+    noti.current = scriviIndirizzo("", stato);
+    const nuovo = scriviIndirizzo(search, stato);
     if (nuovo !== search) window.history.replaceState(null, "", pathname + nuovo + hash);
   }, [nellIndirizzo, letto, cerca, scheda, nPagina]);
 
@@ -68,6 +90,8 @@ export function Elenco<T>({ righe, testo, unita, segnaposto = "Cerca", schede, f
 
   return (
     <div ref={cima} className="scroll-mt-16 space-y-3">
+      {/* la stessa voce di menu, «Indietro»: l'indirizzo cambia e la pagina resta montata */}
+      {nellIndirizzo && <Suspense><SegueIndirizzo onCambia={leggi} /></Suspense>}
       {schede && (
         <div className="flex gap-1 overflow-x-auto border-b" role="group" aria-label="Stato">
           {[{ id: "", label: "Tutti" }, ...schede.voci].map((s) => (

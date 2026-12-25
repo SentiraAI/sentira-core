@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, type ElementType, type ReactNode } from "react";
+import { useId, useRef, useState, type ElementType, type ReactNode, type Ref } from "react";
 import { AlertTriangle, ChevronDown, Loader2, Paperclip, Send } from "lucide-react";
 import { data, dataRelativa } from "../formato";
 import { Badge } from "../ui/badge";
@@ -57,12 +57,15 @@ function Segnale({ tono, children }: { tono: "warning" | "destructive"; children
 }
 
 /** Una riga sola che va a capo: un indirizzo o un oggetto lungo si deve leggere tutto. */
-function CampoRiga({ nome, valore, modificabile, onCambia, indirizzo }: {
+function CampoRiga({ nome, valore, modificabile, onCambia, indirizzo, errore, ref }: {
   nome: string;
   valore: string;
   modificabile: boolean;
   onCambia: (valore: string) => void;
   indirizzo?: boolean;
+  /** cosa manca, scritto sotto il campo */
+  errore?: string;
+  ref?: Ref<HTMLTextAreaElement>;
 }) {
   const id = useId();
   if (!modificabile) {
@@ -76,10 +79,12 @@ function CampoRiga({ nome, valore, modificabile, onCambia, indirizzo }: {
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{nome}</Label>
-      <Textarea id={id} rows={1} value={valore} maxLength={indirizzo ? 2000 : 500}
+      <Textarea ref={ref} id={id} rows={1} value={valore} maxLength={indirizzo ? 2000 : 500}
+        aria-invalid={!!errore} aria-describedby={errore ? `${id}-errore` : undefined}
         inputMode={indirizzo ? "email" : undefined} autoCapitalize={indirizzo ? "none" : undefined}
         spellCheck={!indirizzo} className="min-h-0 resize-none wrap-anywhere pointer-coarse:min-h-11"
         onChange={(e) => onCambia(e.target.value.replace(/\n/g, ""))} />
+      {errore && <p id={`${id}-errore`} role="alert" className="text-sm text-destructive">{errore}</p>}
     </div>
   );
 }
@@ -109,23 +114,35 @@ export function Dettaglio({ voce, campi, sporca, occupato, bloccata, onCampo, on
   const fermo = occupato !== null;
   const gira = (a: Azione | "salva") => occupato === a && <Loader2 className="animate-spin" aria-hidden="true" />;
   const sottotitolo = quando(voce);
+  const campoEmail = useRef<HTMLTextAreaElement>(null);
+  // l'email che si è provato a inviare senza indirizzo
+  const [senzaIndirizzo, setSenzaIndirizzo] = useState<string | null>(null);
+  const manca = puo("email") && !testo("email").trim();
+
+  const approva = () => {
+    if (!manca) return onAzione("approva");
+    setSenzaIndirizzo(voce.id);
+    campoEmail.current?.focus();
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {/* ferma: nel pannello su mobile accanto c'è la X, che sopra i campi li coprirebbe */}
+      <div className="max-h-32 shrink-0 space-y-1 overflow-y-auto border-b p-4 pr-14 lg:pr-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Titolo className="min-w-0 text-base font-semibold wrap-anywhere">{voce.destinatario}</Titolo>
+          {voce.etichetta && <Badge variant="outline">{voce.etichetta}</Badge>}
+        </div>
+        {sottotitolo && <p className="text-sm text-muted-foreground">{sottotitolo}</p>}
+      </div>
+
       {/* key: un'altra email riparte dall'alto, e l'editor dell'app riparte da capo */}
       <fieldset key={voce.id} disabled={bloccata} className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto p-4">
-        <div className="space-y-1 pr-10 lg:pr-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <Titolo className="min-w-0 text-base font-semibold wrap-anywhere">{voce.destinatario}</Titolo>
-            {voce.etichetta && <Badge variant="outline">{voce.etichetta}</Badge>}
-          </div>
-          {sottotitolo && <p className="text-sm text-muted-foreground">{sottotitolo}</p>}
-        </div>
-
         {voce.errore && <Segnale tono="destructive">{voce.errore}</Segnale>}
         {voce.avviso && <Segnale tono="warning">{voce.avviso}</Segnale>}
 
-        <CampoRiga nome="A" indirizzo valore={testo("email")} modificabile={puo("email")} onCambia={(v) => onCampo("email", v)} />
+        <CampoRiga nome="A" indirizzo valore={testo("email")} modificabile={puo("email")} onCambia={(v) => onCampo("email", v)}
+          ref={campoEmail} errore={manca && senzaIndirizzo === voce.id ? "Scrivi l'indirizzo prima di inviare" : undefined} />
         <CampoRiga nome="Copia a" indirizzo valore={testo("cc")} modificabile={puo("cc")} onCambia={(v) => onCampo("cc", v)} />
         <CampoRiga nome="Oggetto" valore={testo("oggetto")} modificabile={puo("oggetto")} onCambia={(v) => onCampo("oggetto", v)} />
 
@@ -174,7 +191,7 @@ export function Dettaglio({ voce, campi, sporca, occupato, bloccata, onCampo, on
       {(voce.azioni.length > 0 || sporca) && (
         <div className="flex flex-wrap items-center gap-2 border-t p-4">
           {voce.azioni.includes("approva") && (
-            <Button disabled={fermo} onClick={() => onAzione("approva")}>
+            <Button disabled={fermo} onClick={approva}>
               {gira("approva") || <Send aria-hidden="true" />} Approva e invia
             </Button>
           )}

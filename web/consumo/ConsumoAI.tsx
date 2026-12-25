@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { useApi } from "../api";
-import { data as dataIt, plurale } from "../formato";
+import { data as dataIt, euro, numero, plurale } from "../formato";
 import { Button } from "../ui/button";
 import { Card, CardContent } from "../ui/card";
 
@@ -35,8 +35,8 @@ function BarraCosto({ label, cost, max }: { label: string; cost: number; max: nu
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
         <div className="h-full rounded-full bg-chart-1" style={{ width: `${pct}%` }} />
       </div>
-      <span className="w-16 text-right text-xs tabular-nums">
-        € {cost.toFixed(2)}
+      <span className="min-w-16 text-right text-xs whitespace-nowrap tabular-nums">
+        {euro(cost, 2)}
       </span>
     </div>
   );
@@ -101,7 +101,7 @@ export function ConsumoAI({ etichette = {}, intestazione, className }: {
               <div className="flex flex-wrap items-baseline justify-between gap-x-4">
                 <div className="flex items-baseline gap-2">
                   <span className="text-3xl font-semibold tabular-nums">
-                    € {c.cost_eur.toFixed(2)}
+                    {euro(c.cost_eur, 2)}
                   </span>
                   <span className="text-sm text-muted-foreground">questo mese</span>
                 </div>
@@ -139,7 +139,7 @@ export function ConsumoAI({ etichette = {}, intestazione, className }: {
                       onMouseLeave={() => setHovered(null)}>
                       {isHover && (
                         <div className="absolute -top-1 left-1/2 -translate-x-1/2 -translate-y-full z-10 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 shadow-lg pointer-events-none">
-                          <div className="text-xs tabular-nums">€ {h.cost_eur.toFixed(2)}</div>
+                          <div className="text-xs tabular-nums">{euro(h.cost_eur, 2)}</div>
                           <div className="text-xs text-muted-foreground">{plurale(h.richieste, "richiesta", "richieste")}</div>
                         </div>
                       )}
@@ -185,11 +185,11 @@ export function ConsumoAI({ etichette = {}, intestazione, className }: {
                   <div className="text-xs text-muted-foreground">richieste totali</div>
                 </div>
                 <div>
-                  <div className="text-lg font-semibold tabular-nums">€ {t.cost_eur.toFixed(2)}</div>
+                  <div className="text-lg font-semibold tabular-nums">{euro(t.cost_eur, 2)}</div>
                   <div className="text-xs text-muted-foreground">spesa totale</div>
                 </div>
                 <div>
-                  <div className="text-lg font-semibold tabular-nums">{((t.prompt_tokens + t.completion_tokens) / 1_000_000).toFixed(2)}M</div>
+                  <div className="text-lg font-semibold tabular-nums">{numero((t.prompt_tokens + t.completion_tokens) / 1_000_000, 2)}M</div>
                   <div className="text-xs text-muted-foreground">token usati</div>
                 </div>
               </div>

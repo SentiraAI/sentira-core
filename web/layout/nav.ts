@@ -27,6 +27,16 @@ export function perGruppo<T extends Pick<NavItem, "gruppo">>(voci: T[]): { grupp
     .filter((g) => g.voci.length > 0);
 }
 
+/** Dove porta un link, se lascia questa pagina restando nell'app; null se non la lascia o se
+ *  se ne occupa il browser (un altro sito, un file sotto /api). */
+export function altraPagina(href: string, qui: string): string | null {
+  const verso = new URL(href, qui);
+  const ora = new URL(qui);
+  if (verso.origin !== ora.origin || verso.pathname.startsWith("/api/")) return null;
+  if (verso.pathname === ora.pathname && verso.search === ora.search) return null;
+  return verso.pathname + verso.search + verso.hash;
+}
+
 /** La voce del menu della pagina aperta: quella con l'url uguale, altrimenti quella
  *  di cui la pagina è una sotto-pagina (`/aziende/detail` sta sotto `/aziende`).
  *  La usano il menu e la barra mobile: la stessa voce accesa ovunque. */

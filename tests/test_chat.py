@@ -162,6 +162,10 @@ def test_sessioni_e_config(ambiente):
     assert c.get(f"/api/chat/sessions/{sid}").status_code == 404
 
 
-def test_senza_chiave_503(ambiente, monkeypatch):
+def test_senza_chiave_503(ambiente, monkeypatch, caplog):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    assert ambiente.client.post("/api/chat", json={"message": "Ciao"}).status_code == 503
+    r = ambiente.client.post("/api/chat", json={"message": "Ciao"})
+    assert r.status_code == 503
+    # a chi legge cosa fare, il nome della chiave solo nei log
+    assert "non è ancora attivo" in r.json()["detail"] and "OPENAI" not in r.text
+    assert "OPENAI_API_KEY" in caplog.text
