@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { ApiError, createClient, messaggio } from "../api";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
@@ -16,6 +17,15 @@ const SFONDO = (
     <div className="grain pointer-events-none absolute inset-0" />
   </>
 );
+
+/** Gli stati per cui il testo della risposta non va bene qui: il 401 del client comune
+ *  dice «Sessione scaduta», il 500 di FastAPI è in inglese. Gli altri (503 «accesso non
+ *  configurato», rete assente) dicono già cosa succede. */
+const ERRORI: Record<number, string> = {
+  401: "Password errata. Riprova.",
+  429: "Troppi tentativi. Riprova tra un minuto.",
+  500: "Errore del server. Riprova più tardi.",
+};
 
 /** Il titolo che entra una lettera alla volta. */
 function LetterSplit({ text, delay = 0 }: { text: string; delay?: number }) {
@@ -62,20 +72,11 @@ export function Login({ logo, titolo, sottotitolo, sfondo = SFONDO }: {
     setError("");
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ password }),
-      });
-      if (res.ok) {
-        router.replace("/");
-        return;
-      }
-      setError(res.status === 429 ? "Troppi tentativi. Riprova tra un minuto." : "Password errata. Riprova.");
-      setShake((s) => s + 1);
-    } catch {
-      setError("Errore di connessione. Riprova.");
+      await createClient().post("/api/auth/login", { password });
+      router.replace("/");
+    } catch (err) {
+      const noto = err instanceof ApiError ? ERRORI[err.status] : undefined;
+      setError(noto ?? messaggio(err, "Accesso non riuscito. Riprova."));
       setShake((s) => s + 1);
     } finally {
       setLoading(false);

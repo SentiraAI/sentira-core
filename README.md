@@ -25,8 +25,8 @@ tutti senza essere utile a nessuno.
 ## `sentira_core.auth`
 
 Password singola, cookie di sessione firmato HMAC, nessuno stato lato server.
-Il segreto di firma è derivato dalla password: cambiare `DASHBOARD_PASSWORD`
-invalida da sola tutte le sessioni esistenti.
+Il segreto di firma è derivato da `SESSION_SECRET` e `DASHBOARD_PASSWORD` insieme:
+cambiare uno dei due invalida tutte le sessioni esistenti.
 
 ```python
 from sentira_core.auth import crea_auth
@@ -41,9 +41,11 @@ def dati(): ...
 `ambito` entra nella derivazione del segreto: due prodotti con la stessa password
 non accettano i reciproci cookie.
 
-Variabili lette: `DASHBOARD_PASSWORD` (se manca, auth **disattivata** — solo
-sviluppo, loggato come warning), `SESSION_SECRET` (opzionale, sostituisce la
-password nella derivazione), `COOKIE_SECURE` (`1` di default).
+Variabili lette: `DASHBOARD_PASSWORD` (se manca, auth **disattivata** in sviluppo;
+con `ENVIRONMENT=production` rotte protette e login rispondono 503),
+`SESSION_SECRET` (in produzione va impostata: senza, chiunque può provare password
+senza limiti firmandosi un cookie; se manca, un warning all'avvio),
+`COOKIE_SECURE` (`1` di default).
 
 Rate limit login: 5 tentativi al minuto per IP.
 
@@ -142,7 +144,8 @@ sparisce**.
 
 PRAGMA applicati: `journal_mode=WAL` (letture concorrenti durante una scrittura),
 `synchronous=NORMAL`, `foreign_keys=ON` (SQLite non le applica di default, e il
-silenzio è la parte pericolosa), `busy_timeout=5000`.
+silenzio è la parte pericolosa), `busy_timeout=5000`. Gli errori SQL non riportano
+i valori dei parametri (`hide_parameters`): finirebbero nei log.
 
 ## `sentira_core.ai_usage`
 
@@ -213,6 +216,8 @@ quel controllo `/%2e%2e/data/app.db` scaricava il database.
 di sicurezza (CSP, HSTS, nosniff, niente iframe, COOP, `no-store` sulle `/api`)
 e rifiuta le scritture che un browser dichiara partite da un'altra origine
 (`Sec-Fetch-Site`): SameSite=Lax del cookie non ferma gli altri `*.sentira.tech`.
+Un corpo oltre 6 MB riceve 413 prima del login; chi accetta file più grandi passa
+`proteggi(app, max_byte=…)`.
 
 ## `sentira_core.scheduler`
 
@@ -267,12 +272,17 @@ una email):
 ```python
 from sentira_core import rete
 p = rete.scarica(url, timeout=15, max_byte=5_000_000)   # p.url, p.tipo, p.contenuto, p.testo
-rete.controlla(url)                                     # ValueError se non è pubblico
+rete.controlla(url)                                     # gli IP, ValueError se non è pubblico
+with rete.crea_client(timeout=15) as client: ...        # un httpx.Client con lo stesso controllo
 ```
 
 Ogni redirect è controllato **prima** di partire: un link verso
 `169.254.169.254`, `127.0.0.1` o la rete dei container solleva `ValueError`
-(SSRF). Il corpo si ferma a `max_byte`. Errori di rete e 4xx/5xx sono
+(SSRF), e così ogni porta diversa da 80 e 443 (`rete.PORTE`). La connessione va
+all'IP controllato, quindi un DNS che cambia risposta nel
+frattempo (rebinding) non serve; vale per `scarica` e `crea_client`, non per chi usa
+solo `controlla` e poi si connette per conto suo (un browser). Il corpo di `scarica`
+si ferma a `max_byte`. Errori di rete e 4xx/5xx sono
 `httpx.HTTPError`. Ridurre l'HTML a testo resta nell'app (BeautifulSoup non è
 una dipendenza del core).
 
@@ -453,7 +463,13 @@ le app tolgono `AppSidebar`, `CockpitHeader`, `ParticlesCanvas` e i token copiat
 (`sentira-core/tutorial`: il giro guidato delle demo, nato in DDS Desk, con i passi «tocca a te»), `v16` a `1.11.0`
 (`sentira-core/elenco`: ricerca, filtri e pagine per gli elenchi lunghi), `v17` a `1.11.1`
 (`AuthGuard`: al login va solo chi il server dice fuori; rete giù o ricaricamento mostrano «Riprova»), `v18` a `1.11.2`
-(`rete.scarica`: il tetto vale sul corpo decompresso, le codifiche in fila si rifiutano).
+(`rete.scarica`: il tetto vale sul corpo decompresso, le codifiche in fila si rifiutano), `v19` a `1.12.0`
+(sicurezza: `rete` si connette all'IP verificato e c'è `rete.crea_client`; `rete` ammette solo le porte 80 e 443
+(prima il server poteva contattare se stesso su porte chiuse dal firewall); la firma del cookie dipende
+sempre da `SESSION_SECRET` e password; in produzione senza password 503; `proteggi` rifiuta i corpi oltre
+6 MB; niente dati personali negli errori SQL e di `leggi_json`. **Al rilascio tutte le sessioni aperte
+cadono una volta**: si rientra con la stessa password. In `web/` cambia solo il `Login`: «Password errata»
+esce solo sul 401, gli altri errori dicono cosa succede).
 Confronto, criteri di ammissione e passaggi di aggiornamento:
 [migrazione v5](docs/migrazione-v5.md).
 

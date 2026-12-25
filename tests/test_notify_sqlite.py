@@ -4,6 +4,7 @@ import os
 
 import pytest
 from sqlalchemy import Column, Integer, String, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import declarative_base
 
 from sentira_core import notify
@@ -91,3 +92,10 @@ def test_sessione_scrive_e_rilegge(tmp_path, monkeypatch):
         s.commit()
     with Sessione() as s:
         assert s.query(Cosa).one().nome == "prova"
+
+
+def test_errore_sql_senza_i_valori(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    with crea_motore("e.db").connect() as c, pytest.raises(OperationalError) as e:
+        c.execute(text("INSERT INTO manca VALUES (:email)"), {"email": "mario@esempio.it"})
+    assert "manca" in str(e.value) and "mario@esempio.it" not in str(e.value)

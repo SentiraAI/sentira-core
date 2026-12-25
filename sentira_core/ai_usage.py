@@ -127,14 +127,15 @@ def leggi_json(resp) -> dict:
     """L'oggetto JSON di una risposta con response_format json_object.
 
     Tollera i recinti markdown e il testo attorno (si prende dalla prima `{`
-    all'ultima `}`); ValueError se non c'è un oggetto valido."""
+    all'ultima `}`); ValueError se non c'è un oggetto valido. L'errore finisce nei
+    log: dice quanto è lunga la risposta, non cosa contiene (dati personali)."""
     testo = (resp.choices[0].message.content or "").strip()
     try:
         dati = json.loads(testo[testo.find("{"): testo.rfind("}") + 1])
     except ValueError:
-        raise ValueError(f"risposta AI non in JSON: {testo[:200]}") from None
+        raise ValueError(f"risposta AI non in JSON ({len(testo)} caratteri)") from None
     if not isinstance(dati, dict):
-        raise ValueError(f"risposta AI non in JSON: {testo[:200]}")
+        raise ValueError(f"risposta AI non in JSON ({len(testo)} caratteri)")
     return dati
 
 

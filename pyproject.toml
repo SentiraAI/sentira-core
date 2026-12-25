@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sentira-core"
-version = "1.11.2"
+version = "1.12.0"
 description = "Codice comune ai prodotti Sentira: auth, email, notifiche, SQLite, consumo AI, chat"
 readme = "README.md"
 # 3.10 e non 3.11: l'immagine mcr.microsoft.com/playwright/python:v1.49.0-jammy,
@@ -14,6 +14,8 @@ license = { text = "MIT" }
 authors = [{ name = "Sentira" }]
 dependencies = [
     "fastapi",
+    # 1.6: la prima con middleware.body_limit
+    "starlette>=1.6",
     "pydantic",
     "httpx",
     "jinja2",

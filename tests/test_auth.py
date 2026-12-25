@@ -8,7 +8,7 @@ un token scaduto non passa, e il token di un prodotto non vale per un altro.
 import time
 
 import pytest
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from sentira_core.auth import crea_auth
@@ -82,9 +82,18 @@ def test_token_di_un_prodotto_non_vale_per_un_altro(monkeypatch):
     assert b.check_token(a.make_token()) is False
 
 
-def test_cambiare_password_invalida_le_sessioni(monkeypatch):
+def test_token_firmato_con_la_sola_password_rifiutato(app_e_auth, monkeypatch):
+    """Altrimenti /api/auth/me direbbe a chiunque, senza limiti, se ha indovinato."""
+    _, auth = app_e_auth
+    token = auth.make_token()
+    monkeypatch.setenv("SESSION_SECRET", "segreto-lungo")
+    assert auth.check_token(token) is False
+
+
+@pytest.mark.parametrize("segreto", ["", "segreto-lungo"])
+def test_cambiare_password_invalida_le_sessioni(monkeypatch, segreto):
     monkeypatch.setenv("DASHBOARD_PASSWORD", "prima")
-    monkeypatch.delenv("SESSION_SECRET", raising=False)
+    monkeypatch.setenv("SESSION_SECRET", segreto)
     auth = crea_auth(nome_cookie="s", giorni=1, ambito="x")
     token = auth.make_token()
     assert auth.check_token(token) is True
@@ -100,6 +109,43 @@ def test_senza_password_auth_disattivata(monkeypatch):
     app = FastAPI()
     app.include_router(auth.router)
     assert TestClient(app).get("/api/auth/me").json()["auth_disattivata"] is True
+
+
+@pytest.mark.parametrize("ambiente, stato", [("production", 503), ("", 200)])
+def test_senza_password_in_produzione_e_chiuso(monkeypatch, ambiente, stato):
+    monkeypatch.setenv("DASHBOARD_PASSWORD", "")
+    monkeypatch.setenv("ENVIRONMENT", ambiente)
+    auth = crea_auth(nome_cookie="s", giorni=1, ambito="x")
+    app = FastAPI()
+    app.include_router(auth.router)
+
+    @app.get("/api/dati", dependencies=[Depends(auth.require_auth)])
+    def dati():
+        return {}
+
+    c = TestClient(app)
+    assert c.get("/api/dati").status_code == stato
+    assert c.post("/api/auth/login", json={"password": ""}).status_code == stato
+    assert c.get("/api/auth/me").json()["autenticato"] is (stato == 200)
+
+
+@pytest.mark.parametrize("segreto, avvisi", [("", 1), ("segreto-lungo", 0)])
+def test_avviso_in_produzione_senza_session_secret(monkeypatch, caplog, segreto, avvisi):
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SESSION_SECRET", segreto)
+    crea_auth(nome_cookie="s", giorni=1, ambito="x")
+    assert caplog.text.count("SESSION_SECRET") == avvisi
+
+
+def test_cookie_non_ascii_401_e_non_500(app_e_auth):
+    app, auth = app_e_auth
+
+    @app.get("/api/dati", dependencies=[Depends(auth.require_auth)])
+    def dati():
+        return {}
+
+    r = TestClient(app).get("/api/dati", headers={"cookie": "test-session=ok:9999999999:è".encode()})
+    assert r.status_code == 401
 
 
 def test_rate_limit_dopo_cinque_tentativi(app_e_auth):

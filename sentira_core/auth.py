@@ -4,9 +4,14 @@ Il modello è deliberatamente povero: una dashboard per un cliente, una password
 nessun utente, nessun database delle sessioni. Il token è autoconsistente e
 firmato, quindi non serve tenere stato lato server.
 
-Il segreto di firma è derivato dalla password: cambiare `DASHBOARD_PASSWORD`
-invalida da sola tutte le sessioni esistenti. È il motivo per cui non esiste un
-comando "logout globale" — non serve.
+Il segreto di firma è derivato da `SESSION_SECRET` e `DASHBOARD_PASSWORD` insieme:
+cambiare la password invalida da sola tutte le sessioni esistenti (è il motivo per
+cui non esiste un comando "logout globale"), e senza conoscere `SESSION_SECRET` non
+si può provare una password firmandosi un cookie, fuori dal limite dei tentativi.
+In produzione `SESSION_SECRET` va quindi impostato: se manca, un warning lo dice.
+
+Senza password l'auth è disattivata, ma solo in sviluppo: con
+`ENVIRONMENT=production` le rotte protette e il login rispondono 503.
 
 Uso, in `src/auth.py` dell'applicazione:
 
@@ -68,8 +73,16 @@ def crea_auth(*, nome_cookie: str, giorni: int, ambito: str) -> Auth:
     router = APIRouter()
     tentativi: dict[str, list[float]] = {}
 
+    def _in_produzione() -> bool:
+        return os.environ.get("ENVIRONMENT") == "production"
+
+    if _in_produzione() and not os.environ.get("SESSION_SECRET"):
+        log.warning("SESSION_SECRET non è impostato: la firma dei cookie dipende dalla sola "
+                    "password, che si può provare senza limiti")
+
     def _segreto() -> bytes:
-        base = os.environ.get("SESSION_SECRET") or os.environ.get("DASHBOARD_PASSWORD", "")
+        # \0 non può stare in una variabile d'ambiente: i due valori non si confondono.
+        base = "\0".join(os.environ.get(v, "") for v in ("SESSION_SECRET", "DASHBOARD_PASSWORD"))
         return hashlib.sha256(f"{ambito}-session:{base}".encode()).digest()
 
     def _firma(payload: str) -> str:
@@ -86,7 +99,8 @@ def crea_auth(*, nome_cookie: str, giorni: int, ambito: str) -> Auth:
             prefisso, scadenza, firma = token.rsplit(":", 2)
         except ValueError:
             return False
-        if not hmac.compare_digest(firma, _firma(f"{prefisso}:{scadenza}")):
+        # Byte: il cookie lo scrive chiunque, e con due str non ASCII è un TypeError.
+        if not hmac.compare_digest(firma.encode(), _firma(f"{prefisso}:{scadenza}").encode()):
             return False
         try:
             return int(scadenza) > time.time()
@@ -96,10 +110,20 @@ def crea_auth(*, nome_cookie: str, giorni: int, ambito: str) -> Auth:
     def abilitata() -> bool:
         return bool(os.environ.get("DASHBOARD_PASSWORD"))
 
+    def _aperta() -> bool:
+        """True se si entra senza password (sviluppo). In produzione una password
+        dimenticata chiude l'app: 503."""
+        if abilitata():
+            return False
+        if _in_produzione():
+            log.error("DASHBOARD_PASSWORD non è impostata in produzione: accesso chiuso")
+            raise HTTPException(503, detail="accesso non configurato")
+        return True
+
     def require_auth(request: Request):
         """Dipendenza FastAPI per proteggere gli endpoint /api/*."""
-        if not abilitata():
-            return  # sviluppo: nessuna password configurata
+        if _aperta():
+            return
         if not check_token(request.cookies.get(nome_cookie)):
             raise HTTPException(401, detail="non autenticato")
 
@@ -119,7 +143,7 @@ def crea_auth(*, nome_cookie: str, giorni: int, ambito: str) -> Auth:
 
     @router.post("/api/auth/login")
     def login(body: LoginIn, request: Request, response: Response):
-        if not abilitata():
+        if _aperta():
             log.warning("Login chiamato ma DASHBOARD_PASSWORD non è impostata")
             return {"ok": True, "detail": "auth disattivata (sviluppo)"}
         ip = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "?")
@@ -144,6 +168,8 @@ def crea_auth(*, nome_cookie: str, giorni: int, ambito: str) -> Auth:
     @router.get("/api/auth/me")
     def me(request: Request):
         if not abilitata():
+            if _in_produzione():
+                return {"autenticato": False}
             return {"autenticato": True, "auth_disattivata": True}
         return {"autenticato": check_token(request.cookies.get(nome_cookie))}
 

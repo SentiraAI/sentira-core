@@ -13,7 +13,7 @@ percorso si risolve e deve restare dentro la cartella, altrimenti è 404. In
 lead-hunter mancava: col container giusto si scaricava il database.
 
     from sentira_core.web import proteggi
-    proteggi(app)             # subito dopo FastAPI(...): header + CSRF
+    proteggi(app)             # subito dopo FastAPI(...): header, CSRF, tetto ai corpi
 """
 
 from __future__ import annotations
@@ -25,6 +25,8 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware import Middleware
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
 log = logging.getLogger("web")
 
@@ -37,8 +39,11 @@ CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
 _METODI_SICURI = {"GET", "HEAD", "OPTIONS"}
 
 
-def proteggi(app: FastAPI, csp: str = CSP) -> None:
-    """Header di sicurezza su ogni risposta, e CSRF via Fetch Metadata.
+def proteggi(app: FastAPI, csp: str = CSP, max_byte: int = 6 * 1024 * 1024) -> None:
+    """Header di sicurezza su ogni risposta, CSRF via Fetch Metadata, e 413 ai
+    corpi oltre `max_byte`: il corpo si legge prima del login, e senza tetto anche
+    chi non è entrato può riempire la memoria. Un'app che accetta file più grandi
+    di 6 MB lo alza.
 
     Il cookie di sessione è SameSite=Lax: ferma i siti esterni, non gli altri
     sottodomini di sentira.tech (stesso "site"). Un browser dichiara sempre da
@@ -54,6 +59,10 @@ def proteggi(app: FastAPI, csp: str = CSP) -> None:
         "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
         "Cross-Origin-Opener-Policy": "same-origin",
     }
+
+    # In coda, cioè accanto alle route: un middleware "http" in mezzo incarterebbe
+    # l'errore del tetto e il 413 diventerebbe 500, secondo l'ordine scelto dall'app.
+    app.user_middleware.append(Middleware(RequestBodyLimitMiddleware, max_body_size=max_byte))
 
     @app.middleware("http")
     async def _sicurezza(request: Request, call_next):

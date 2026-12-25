@@ -43,6 +43,8 @@ def crea_motore(nome: str = "app.db", echo: bool = False):
     motore = create_engine(
         f"sqlite:///{percorso}",
         echo=echo,
+        # Gli errori SQL finiscono nei log: senza i valori, che sono dati dei clienti.
+        hide_parameters=True,
         # FastAPI serve le richieste sincrone da un thread pool: senza questo,
         # SQLite rifiuta la connessione riusata da un thread diverso.
         connect_args={"check_same_thread": False},

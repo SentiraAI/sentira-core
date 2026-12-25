@@ -89,6 +89,14 @@ def test_leggi_json_tollera_recinti_e_rifiuta_il_resto():
             ai_usage.leggi_json(_risposta(testo=testo))
 
 
+@pytest.mark.parametrize("testo", ["Mario Rossi, mario@esempio.it", '{"tel": "079 123 45 67"',
+                                   '["Mario Rossi"]'])
+def test_leggi_json_non_mette_dati_personali_nell_errore(testo):
+    with pytest.raises(ValueError) as e:
+        ai_usage.leggi_json(_risposta(testo=testo))
+    assert str(e.value) == f"risposta AI non in JSON ({len(testo)} caratteri)"
+
+
 def test_periodi_con_i_vuoti_e_i_tre_passi():
     assert serie.periodi(date(2026, 1, 30), date(2026, 2, 2)) == [
         date(2026, 1, 30), date(2026, 1, 31), date(2026, 2, 1), date(2026, 2, 2)]
@@ -119,7 +127,7 @@ def _getaddrinfo(ip):
 
 
 @pytest.mark.parametrize("url", ["http://169.254.169.254/latest/meta-data/",
-                                 "http://127.0.0.1:8080/", "http://10.0.1.5/"])
+                                 "http://127.0.0.1/", "http://10.0.1.5/"])
 def test_controlla_rifiuta_la_rete_interna(url):
     with pytest.raises(ValueError, match="non pubblica"):
         rete.controlla(url)
@@ -137,9 +145,7 @@ def test_controlla_accetta_un_indirizzo_pubblico():
 
 
 def _finto_client(monkeypatch, gestore):
-    vero = httpx.Client
-    monkeypatch.setattr(rete.httpx, "Client",
-                        lambda **k: vero(transport=httpx.MockTransport(gestore), **k))
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda self, req: gestore(req))
 
 
 def test_scarica_ferma_il_redirect_verso_la_rete_interna(monkeypatch):
@@ -148,12 +154,12 @@ def test_scarica_ferma_il_redirect_verso_la_rete_interna(monkeypatch):
     visti = []
 
     def gestore(req):
-        visti.append(str(req.url))
+        visti.append((req.headers["host"], req.url.host))
         return httpx.Response(302, headers={"location": "http://127.0.0.1/privato"})
     _finto_client(monkeypatch, gestore)
     with pytest.raises(ValueError, match="non pubblica"):
         rete.scarica("https://shortener.example/x")
-    assert visti == ["https://shortener.example/x"]  # il secondo hop non parte
+    assert visti == [("shortener.example", "8.8.8.8")]  # il secondo hop non parte
 
 
 def test_scarica_segue_i_redirect_e_limita_il_corpo(monkeypatch):
