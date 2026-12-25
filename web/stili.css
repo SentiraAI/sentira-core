@@ -1,19 +1,23 @@
 /* === Base comune dei frontend Sentira ===
 
    Qui: la mappa dei token in utility Tailwind (bg-card, bg-sidebar, text-primary…),
-   le animazioni dei componenti (dialog, select, popover: tw-animate-css), le classi
-   dei componenti di sentira-core (chat, navigazione), il tema Sentira di default
-   (valori dei token, in fondo) e le decorazioni comuni. Uso, in globals.css subito
-   dopo `@import "tailwindcss";`:
+   le animazioni dei componenti (dialog, select, popover: tw-animate-css), il testo
+   delle risposte (`.prosa`) e il tema Sentira di default (valori dei token, in fondo).
+   Lo stile e i suoi perché: DESIGN.md. Uso, in globals.css subito dopo
+   `@import "tailwindcss";`:
 
      @import "sentira-core/stili.css";
 
    Nell'app restano solo il brand, se c'è (l'accento: --primary, --primary-foreground,
-   --ring, --chart-1…5, in `:root` e in `[data-theme="light"]`) e le decorazioni che
-   usa lei sola. Font (next/font, in app/layout.tsx): --font-sans, --font-display,
-   opzionale --font-mono. */
+   --ring, --chart-1…5, in `:root` e in `[data-theme="light"]`) e ciò che usa lei
+   sola. Font (next/font, in app/layout.tsx): --font-sans, --font-display, opzionale
+   --font-mono. */
 
 @import "tw-animate-css";
+
+/* `dark:` segue il tema dell'app, non quello del computer: chi tiene il computer in
+   chiaro e l'app in scuro vedeva i due temi mescolati. Scuro è il default. */
+@custom-variant dark (&:where(:not([data-theme="light"], [data-theme="light"] *)));
 
 @theme inline {
   --font-sans: var(--font-sans);
@@ -75,21 +79,37 @@
     color: var(--foreground);
   }
 
+  /* Tailwind lascia la freccia sui bottoni: la mano dice che si può premere */
+  :where(button, summary, select, [role="button"], [role="tab"], [role="switch"], [role="option"],
+    [role^="menuitem"], input:is([type="checkbox"], [type="radio"], [type="file"]),
+    label:has(input:is([type="checkbox"], [type="radio"], [type="file"]))
+  ):where(:not(:disabled, [aria-disabled="true"], [data-disabled])) {
+    cursor: pointer;
+  }
+
+  /* recharts scrive gli assi in #666 e la legenda nel colore della serie: illeggibili
+     in uno dei due temi. !important perché la legenda ha il colore nell'attributo style. */
+  .recharts-cartesian-axis-tick-value {
+    fill: var(--muted-foreground);
+  }
+  .recharts-legend-item-text {
+    color: var(--foreground) !important;
+  }
+
   /* Cifre a larghezza fissa: un numero che conta non sposta la riga */
   .metric {
     font-variant-numeric: tabular-nums;
   }
 }
 
-/* Titoli e numeri grandi nel font display dell'app */
+/* Il titolo della pagina e il nome nel login, nient'altro */
 .font-display {
   font-family: var(--font-display);
   letter-spacing: 0.02em;
 }
 
-/* Date e numeri da quadro strumenti */
+/* Date e numeri in colonna: il font del testo, con le cifre tutte larghe uguali */
 .font-instrument {
-  font-family: var(--font-mono, ui-monospace, monospace);
   font-variant-numeric: tabular-nums;
 }
 
@@ -119,89 +139,103 @@
 .animate-pulse-dot:nth-child(2) { animation-delay: 0.2s; }
 .animate-pulse-dot:nth-child(3) { animation-delay: 0.4s; }
 
-/* Tacche agli angoli (alto-sinistra, basso-destra): cornice da strumento */
-.tick-corners { position: relative; }
-.tick-corners::before, .tick-corners::after {
-  content: "";
-  position: absolute;
-  width: 11px; height: 11px;
-  border-color: color-mix(in oklch, var(--primary) 55%, transparent);
-  border-style: solid;
-  pointer-events: none;
-  transition: border-color 200ms ease-out;
-}
-.tick-corners::before { top: 7px; left: 7px; border-width: 1px 0 0 1px; }
-.tick-corners::after  { bottom: 7px; right: 7px; border-width: 0 1px 1px 0; }
-.tick-corners:hover::before, .tick-corners:hover::after {
-  border-color: var(--primary);
-}
-
-/* LED di stato, del colore del testo; `led-on` pulsa */
-.led {
-  width: 7px; height: 7px; border-radius: 9999px;
-  background: currentColor;
-  box-shadow: 0 0 6px currentColor;
-}
-.led-on { animation: led-pulse 2.2s ease-in-out infinite; }
-@keyframes led-pulse {
-  0%, 100% { box-shadow: 0 0 3px currentColor; opacity: .75; }
-  50%      { box-shadow: 0 0 11px currentColor; opacity: 1; }
-}
-
-/* Binario di accento sul bordo sinistro */
-.accent-rail { position: relative; }
-.accent-rail::before {
-  content: "";
-  position: absolute;
-  left: 0; top: 14%; bottom: 14%;
-  width: 2px;
-  background: linear-gradient(var(--primary), color-mix(in oklch, var(--primary) 20%, transparent));
-  border-radius: 2px;
-}
-
-/* Bagliore radiale dietro la barra della chat */
-.console-glow { position: relative; }
-.console-glow::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(140% 120% at 0% 50%, color-mix(in oklch, var(--primary) 16%, transparent), transparent 55%);
-  pointer-events: none;
-  opacity: .9;
-}
-
-/* Griglia da strumento: sfondo degli stati vuoti */
-.grid-instrument {
-  background-image:
-    linear-gradient(color-mix(in oklch, var(--primary) 9%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in oklch, var(--primary) 9%, transparent) 1px, transparent 1px);
-  background-size: 22px 22px;
-  background-position: center;
-  mask-image: radial-gradient(ellipse 70% 70% at center, #000 30%, transparent 75%);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .led-on { animation: none; }
+  .animate-shimmer, .animate-pulse-dot { animation: none; }
+}
+
+/* Il testo markdown (risposte della chat, anteprime delle email). Le misure sono in em:
+   la grandezza la decide chi lo contiene. Ciò che sta in un <figure> (i grafici) si
+   disegna da sé. */
+@layer components {
+  .prosa {
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  .prosa :where(p, ul, ol, pre, table, blockquote) { margin-block: 0.75em; }
+  .prosa :where(h1, h2, h3, h4, h5, h6) {
+    margin-block: 1.25em 0.5em;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .prosa :where(h1) { font-size: 1.25em; }
+  .prosa :where(h2) { font-size: 1.125em; }
+  .prosa > :first-child { margin-top: 0; }
+  .prosa > :last-child { margin-bottom: 0; }
+  .prosa :where(ul, ol) { padding-left: 1.5em; }
+  .prosa :where(ul) { list-style: disc; }
+  .prosa :where(ol) { list-style: decimal; }
+  .prosa :where(li) { margin-block: 0.25em; }
+  .prosa :where(li > :is(p, ul, ol)) { margin-block: 0.25em; }
+  .prosa :where(.contains-task-list) { padding-left: 0; list-style: none; }
+  .prosa :where(strong) { font-weight: 600; }
+  .prosa :where(a) {
+    color: var(--primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .prosa :where(code) {
+    border-radius: 4px;
+    background: var(--muted);
+    padding: 0.1em 0.3em;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.9em;
+  }
+  .prosa :where(pre) {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--muted);
+    padding: 0.75em;
+  }
+  .prosa :where(pre code) {
+    padding: 0;
+    overflow-wrap: normal;
+  }
+  .prosa :where(blockquote) {
+    border-left: 2px solid var(--border);
+    padding-left: 1em;
+    color: var(--muted-foreground);
+  }
+  .prosa :where(hr) { margin-block: 1.25em; }
+  /* una tabella larga scorre da sola: la pagina no */
+  .prosa :where(table):not(:where(figure *)) {
+    display: block;
+    width: max-content;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-wrap: normal;
+  }
+  .prosa :where(th, td):not(:where(figure *)) {
+    border: 1px solid var(--border);
+    padding: 0.3em 0.6em;
+    text-align: left;
+    vertical-align: top;
+  }
+  .prosa :where(th):not(:where(figure *)) {
+    background: var(--muted);
+    font-weight: 600;
+  }
 }
 
 /* === Il tema Sentira: rame su grafite, scuro di default ===
    Valori di partenza di ogni prodotto. L'app che ha un brand ridefinisce in globals.css
    l'accento (--primary, --primary-foreground, --ring, --chart-1…5) in ENTRAMBI i blocchi:
-   un `:root` dell'app vale anche nel tema chiaro, se lì non lo ripete. */
+   un `:root` dell'app vale anche nel tema chiaro, se lì non lo ripete.
+   I contrasti li misura tests/test_stile.py: cambiando un valore, rilancialo. */
 :root {
   --radius: 0.625rem;
 
   --background: oklch(0.11 0.005 286);
   --foreground: oklch(0.93 0.003 286);
   --muted: oklch(0.17 0.005 286);
-  --muted-foreground: oklch(0.55 0.005 286);
+  --muted-foreground: oklch(0.64 0.005 286);
   --card: oklch(0.15 0.005 286);
   --card-foreground: oklch(0.93 0.003 286);
   --popover: oklch(0.15 0.005 286);
   --popover-foreground: oklch(0.93 0.003 286);
+  /* --border separa le superfici, --input è il bordo di un campo: deve vedersi (3:1) */
   --border: oklch(0.24 0.005 286);
-  --input: oklch(0.24 0.005 286);
+  --input: oklch(0.50 0.005 286);
   --ring: oklch(0.72 0.11 65);
 
   --primary: oklch(0.72 0.11 65);
@@ -215,8 +249,8 @@
   --success-foreground: oklch(0.11 0.005 286);
   --warning: oklch(0.82 0.12 75);
   --warning-foreground: oklch(0.11 0.005 286);
-  --destructive: oklch(0.65 0.20 25);
-  --destructive-foreground: oklch(1 0 0);
+  --destructive: oklch(0.68 0.20 25);
+  --destructive-foreground: oklch(0.11 0.005 286);
 
   --chart-1: oklch(0.72 0.11 65);
   --chart-2: oklch(0.70 0.10 50);
@@ -244,22 +278,22 @@
   --popover: oklch(0.98 0.002 60);
   --popover-foreground: oklch(0.15 0.005 60);
   --border: oklch(0.86 0.003 60);
-  --input: oklch(0.86 0.003 60);
-  --ring: oklch(0.55 0.14 65);
+  --input: oklch(0.60 0.003 60);
+  --ring: oklch(0.53 0.14 65);
 
-  --primary: oklch(0.55 0.14 65);
+  --primary: oklch(0.53 0.14 65);
   --primary-foreground: oklch(1 0 0);
   --secondary: oklch(0.93 0.003 60);
   --secondary-foreground: oklch(0.15 0.005 60);
 
-  --success: oklch(0.52 0.15 145);
+  --success: oklch(0.50 0.15 145);
   --success-foreground: oklch(1 0 0);
-  --warning: oklch(0.65 0.16 75);
-  --warning-foreground: oklch(0.15 0.005 60);
-  --destructive: oklch(0.55 0.22 25);
+  --warning: oklch(0.51 0.12 75);
+  --warning-foreground: oklch(1 0 0);
+  --destructive: oklch(0.48 0.20 25);
   --destructive-foreground: oklch(1 0 0);
 
-  --chart-1: oklch(0.55 0.14 65);
+  --chart-1: oklch(0.53 0.14 65);
   --chart-2: oklch(0.53 0.12 50);
   --chart-3: oklch(0.48 0.10 35);
   --chart-4: oklch(0.43 0.09 20);
@@ -267,45 +301,6 @@
 
   --sidebar: oklch(0.97 0.003 60);
 }
-
-/* === Le decorazioni comuni === */
-
-/* Filo dell'accento in cima a una card: striscia da strumento */
-.card-copper-top {
-  border-top: 2px solid var(--primary);
-}
-
-/* Bagliore caldo al passaggio */
-.card:hover {
-  border-color: color-mix(in oklch, var(--primary) 40%, var(--border));
-  box-shadow: 0 0 20px color-mix(in oklch, var(--primary) 8%, transparent);
-}
-tbody tr:hover {
-  border-left: 2px solid var(--primary);
-}
-
-/* Grana su tutta la pagina, appena percettibile */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 9999;
-  opacity: 0.025;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
-/* Grana dietro la card del login (sfondo di default di <Login>) */
-.grain::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
-  pointer-events: none;
-  opacity: 0.03;
-}
-
-.spotlight-card { --spotlight-opacity: 0; }
 
 @layer utilities {
   .transition-border {
@@ -322,10 +317,18 @@ body::before {
   background: color-mix(in oklch, var(--foreground) 12%, transparent);
   transition: background 250ms ease-out;
 }
-.seg-active { background: var(--primary); box-shadow: 0 0 8px color-mix(in oklch, var(--primary) 60%, transparent); }
+.seg-active { background: var(--primary); }
+
+/* La crocetta dei toast (sonner) è di 20 px: al dito serve più spazio */
+@media (pointer: coarse) {
+  [data-sonner-toast] [data-close-button]::after {
+    content: "";
+    position: absolute;
+    inset: -12px;
+  }
+}
 
 /* In stampa solo la pagina: il menu laterale (testata e barra mobile hanno print:hidden) */
 @media print {
   [data-slot="sidebar"] { display: none !important; }
-  body::before { display: none; }
 }

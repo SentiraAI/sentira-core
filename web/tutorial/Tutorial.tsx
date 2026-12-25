@@ -183,8 +183,8 @@ export function Tutorial({ passi, passo, onPasso }: {
           <div className={scuro} style={{ top: box.top, left: 0, width: Math.max(0, box.left), height: box.height }} />
           <div className={scuro} style={{ top: box.top, left: box.left + box.width, right: 0, height: box.height }} />
           <div
-            className="absolute rounded-xl ring-2 ring-primary transition-all duration-200"
-            style={{ ...box, boxShadow: "0 0 0 6px color-mix(in oklch, var(--primary) 25%, transparent)" }}
+            className="absolute rounded-xl ring-2 ring-primary transition-all duration-200 motion-reduce:transition-none"
+            style={{ ...box }}
           />
         </>
       ) : (
@@ -195,35 +195,27 @@ export function Tutorial({ passi, passo, onPasso }: {
         ref={misuraScheda}
         role="dialog"
         aria-label={p.titolo}
-        className="pointer-events-auto absolute rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-2xl transition-[top,left] duration-200"
+        className="pointer-events-auto absolute rounded-xl border bg-popover p-4 text-popover-foreground shadow-lg transition-[top,left] duration-200 motion-reduce:transition-none"
         style={pos}
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium tabular-nums text-primary">
-            {passo + 1} / {passi.length}
+          <span className="text-xs tabular-nums text-muted-foreground">
+            Passo {passo + 1} di {passi.length}
           </span>
-          <button
-            type="button"
-            onClick={() => onPasso(null)}
-            aria-label="Chiudi il tutorial"
-            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            <X size={16} />
-          </button>
-        </div>
-        <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${((passo + 1) / passi.length) * 100}%` }} />
+          <Button variant="ghost" size="icon-xs" onClick={() => onPasso(null)} aria-label="Chiudi il tutorial">
+            <X />
+          </Button>
         </div>
 
-        <h3 className="mt-3 font-display text-xl tracking-wide">{p.titolo}</h3>
+        <h3 className="mt-1 text-base font-semibold">{p.titolo}</h3>
         <p className="mt-1.5 text-sm leading-relaxed">{p.testo}</p>
         {p.citazione && (
-          <blockquote className="mt-3 border-l-2 border-primary/60 pl-3 text-xs text-muted-foreground">
+          <blockquote className="mt-3 border-l-2 pl-3 text-xs text-muted-foreground">
             <span className="italic">«{p.citazione}»</span> · dal vostro sito
           </blockquote>
         )}
         {p.fatto && !cercando && (
-          <p className="mt-3 text-xs font-medium text-primary">Tocca a te: il tutorial prosegue da solo.</p>
+          <p className="mt-3 text-sm font-medium">Tocca a te: il tutorial prosegue da solo.</p>
         )}
         {cercando && (
           <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">

@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { CreditCard, Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 import { useApi } from "../api";
 import { data as dataIt, plurale } from "../formato";
+import { Button } from "../ui/button";
 import { Card, CardContent } from "../ui/card";
 
 /* Forma di usage_stats (sentira_core.ai_usage). */
@@ -28,13 +29,13 @@ function BarraCosto({ label, cost, max }: { label: string; cost: number; max: nu
   const pct = max > 0 ? Math.max((cost / max) * 100, 2) : 0;
   return (
     <div className="flex items-center gap-2.5">
-      <span title={label} className="font-instrument text-[11px] uppercase tracking-[0.12em] text-muted-foreground leading-tight w-36 sm:w-60 shrink-0">
+      <span title={label} className="w-36 shrink-0 text-xs leading-tight text-muted-foreground sm:w-60">
         {label}
       </span>
-      <div className="flex-1 h-1.5 rounded-full bg-muted/50 overflow-hidden">
-        <div className="h-full rounded-full bg-primary/70" style={{ width: `${pct}%` }} />
+      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+        <div className="h-full rounded-full bg-chart-1" style={{ width: `${pct}%` }} />
       </div>
-      <span className="font-mono text-xs text-foreground/80 tabular-nums w-16 text-right">
+      <span className="w-16 text-right text-xs tabular-nums">
         € {cost.toFixed(2)}
       </span>
     </div>
@@ -53,16 +54,11 @@ export function ConsumoAI({ etichette = {}, intestazione, className }: {
   const [hovered, setHovered] = useState<string | null>(null);
   const { data, error, refetch } = useApi<Consumo>(`/api/usage/stats?mesi=${mesi}`);
 
-  const titolo = intestazione ?? (
-    <div className="flex items-center gap-3 pb-3 border-b border-border/60">
-      <CreditCard size={15} className="text-primary" strokeWidth={1.75} />
-      <h2 className="font-display tracking-[0.18em] text-base text-foreground/90">CONSUMO AI</h2>
-    </div>
-  );
+  const titolo = intestazione ?? <h2 className="text-base font-semibold">Consumo AI</h2>;
 
   if (!data) {
     return (
-      <Card className={className}><CardContent className="pt-6">
+      <Card className={className}><CardContent>
         {titolo}
         {error ? (
           <p className="text-sm text-destructive pt-3">Errore caricamento: {error}</p>
@@ -86,18 +82,13 @@ export function ConsumoAI({ etichette = {}, intestazione, className }: {
 
   return (
     <Card className={className}>
-      <CardContent className="pt-6">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            {titolo}
-            <span className="font-instrument text-[10px] uppercase tracking-[0.12em] text-primary/70 border border-primary/30 rounded px-1.5 py-0.5">
-              Pay-per-use
-            </span>
-          </div>
-          <button onClick={refetch} title="Aggiorna"
-            className="text-muted-foreground/60 hover:text-primary transition-colors">
-            <RefreshCw size={13} />
-          </button>
+      <CardContent>
+        <div className="flex items-center justify-between gap-2">
+          {titolo}
+          <Button variant="ghost" size="icon-sm" onClick={refetch} title="Aggiorna" aria-label="Aggiorna"
+            className="text-muted-foreground">
+            <RefreshCw />
+          </Button>
         </div>
 
         {t.richieste === 0 ? (
@@ -107,37 +98,31 @@ export function ConsumoAI({ etichette = {}, intestazione, className }: {
         ) : (
           <div className="pt-4 space-y-5">
             <div>
-              <div className="flex items-baseline justify-between">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4">
                 <div className="flex items-baseline gap-2">
-                  <span className="font-display text-3xl tracking-wide tabular-nums">
+                  <span className="text-3xl font-semibold tabular-nums">
                     € {c.cost_eur.toFixed(2)}
                   </span>
-                  <span className="font-instrument text-[11px] uppercase tracking-[0.15em] text-muted-foreground">
-                    questo mese
-                  </span>
+                  <span className="text-sm text-muted-foreground">questo mese</span>
                 </div>
-                <div className="font-mono text-sm text-muted-foreground tabular-nums">
+                <div className="text-sm tabular-nums text-muted-foreground">
                   {plurale(c.richieste, "richiesta", "richieste")}
                 </div>
               </div>
-              <p className="text-[11px] text-muted-foreground/70 mt-1.5">
-                Pay-per-use — paghi solo ciò che consumi, nessun tetto mensile.
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                Paghi solo ciò che consumi, senza un tetto mensile.
               </p>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-2">
-                <div className="font-instrument text-[11px] uppercase tracking-[0.15em] text-muted-foreground">
-                  Ultimi {mesi} mesi
-                </div>
-                <div className="flex gap-0.5">
+                <h3 className="text-sm font-medium">Ultimi {mesi} mesi</h3>
+                <div className="flex gap-0.5" role="group" aria-label="Quanti mesi mostrare">
                   {[6, 12, 24].map(m => (
-                    <button key={m} onClick={() => setMesi(m)}
-                      className={`font-instrument text-[10px] px-1.5 py-0.5 rounded transition-colors ${
-                        mesi === m ? "bg-primary/20 text-primary" : "text-muted-foreground/60 hover:text-foreground"
-                      }`}>
+                    <Button key={m} variant={mesi === m ? "secondary" : "ghost"} size="xs" aria-pressed={mesi === m}
+                      onClick={() => setMesi(m)}>
                       {m}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               </div>
@@ -145,7 +130,7 @@ export function ConsumoAI({ etichette = {}, intestazione, className }: {
                 {data.history.map((h, i) => {
                   const altezza = h.cost_eur > 0 ? Math.max((h.cost_eur / maxMese) * 100, 4) : 0;
                   const corrente = h.mese === c.mese;
-                  const showLabel = i % (mesi > 12 ? 2 : 1) === 0 || corrente;
+                  const showLabel = i % (mesi > 12 ? 3 : 1) === 0 || corrente;
                   const isHover = hovered === h.mese;
                   return (
                     <div key={h.mese}
@@ -154,22 +139,22 @@ export function ConsumoAI({ etichette = {}, intestazione, className }: {
                       onMouseLeave={() => setHovered(null)}>
                       {isHover && (
                         <div className="absolute -top-1 left-1/2 -translate-x-1/2 -translate-y-full z-10 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 shadow-lg pointer-events-none">
-                          <div className="font-mono text-xs text-foreground">€ {h.cost_eur.toFixed(2)}</div>
-                          <div className="text-[10px] text-muted-foreground">{plurale(h.richieste, "richiesta", "richieste")}</div>
+                          <div className="text-xs tabular-nums">€ {h.cost_eur.toFixed(2)}</div>
+                          <div className="text-xs text-muted-foreground">{plurale(h.richieste, "richiesta", "richieste")}</div>
                         </div>
                       )}
                       <div className="w-full flex-1 min-h-0 flex items-end justify-center">
                         <div
                           className={`w-full max-w-[1.75rem] rounded-t-sm transition-all ${
                             h.cost_eur > 0
-                              ? (corrente || isHover) ? "bg-primary" : "bg-primary/40"
-                              : "bg-muted/30"
+                              ? (corrente || isHover) ? "bg-chart-1" : "bg-chart-1/60"
+                              : "bg-border"
                           }`}
                           style={{ height: `${altezza}%`, minHeight: h.cost_eur > 0 ? "3px" : "1px" }}
                         />
                       </div>
                       {showLabel && (
-                        <span className={`font-instrument text-[10px] ${corrente ? "text-primary" : "text-muted-foreground/60"}`}>
+                        <span className={`text-xs ${corrente ? "font-medium" : "text-muted-foreground"}`}>
                           {meseBreve(h.mese)}
                         </span>
                       )}
@@ -181,9 +166,7 @@ export function ConsumoAI({ etichette = {}, intestazione, className }: {
 
             {features.length > 0 && (
               <div>
-                <div className="font-instrument text-[11px] uppercase tracking-[0.15em] text-muted-foreground mb-2">
-                  Per funzione
-                </div>
+                <h3 className="mb-2 text-sm font-medium">Per funzione</h3>
                 <div className="space-y-1.5">
                   {features.map(f => (
                     <BarraCosto key={f.label} label={f.label} cost={f.cost_eur} max={maxFeature} />
@@ -192,22 +175,22 @@ export function ConsumoAI({ etichette = {}, intestazione, className }: {
               </div>
             )}
 
-            <div className="pt-3 border-t border-border/40">
-              <div className="font-instrument text-[11px] uppercase tracking-[0.15em] text-muted-foreground mb-2">
-                Dal primo utilizzo {t.dal && <span className="text-foreground/60">· {dataIt(t.dal, "media")}</span>}
-              </div>
+            <div className="border-t pt-3">
+              <h3 className="mb-2 text-sm font-medium">
+                Dal primo utilizzo{t.dal && <span className="font-normal text-muted-foreground">, {dataIt(t.dal, "media")}</span>}
+              </h3>
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <div className="font-display text-xl tabular-nums">{t.richieste.toLocaleString("it-IT")}</div>
-                  <div className="font-instrument text-[10px] uppercase tracking-[0.12em] text-muted-foreground">richieste totali</div>
+                  <div className="text-lg font-semibold tabular-nums">{t.richieste.toLocaleString("it-IT")}</div>
+                  <div className="text-xs text-muted-foreground">richieste totali</div>
                 </div>
                 <div>
-                  <div className="font-display text-xl tabular-nums">€ {t.cost_eur.toFixed(2)}</div>
-                  <div className="font-instrument text-[10px] uppercase tracking-[0.12em] text-muted-foreground">spesa totale</div>
+                  <div className="text-lg font-semibold tabular-nums">€ {t.cost_eur.toFixed(2)}</div>
+                  <div className="text-xs text-muted-foreground">spesa totale</div>
                 </div>
                 <div>
-                  <div className="font-display text-xl tabular-nums">{((t.prompt_tokens + t.completion_tokens) / 1_000_000).toFixed(2)}M</div>
-                  <div className="font-instrument text-[10px] uppercase tracking-[0.12em] text-muted-foreground">token processati</div>
+                  <div className="text-lg font-semibold tabular-nums">{((t.prompt_tokens + t.completion_tokens) / 1_000_000).toFixed(2)}M</div>
+                  <div className="text-xs text-muted-foreground">token usati</div>
                 </div>
               </div>
             </div>

@@ -47,7 +47,7 @@ export function Elenco<T>({ righe, testo, unita, segnaposto = "Cerca", schede, f
             <button key={s.id} type="button" aria-pressed={scheda === s.id}
               onClick={() => { setScheda(s.id); setN(0); }}
               className={cn(
-                "-mb-px flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground",
+                "flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11",
                 scheda === s.id && "border-primary font-medium text-foreground")}>
               {s.label}
               <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">
@@ -67,7 +67,7 @@ export function Elenco<T>({ righe, testo, unita, segnaposto = "Cerca", schede, f
         {filtri.map((f) => (
           <Select key={f.nome} value={scelte[f.nome] ?? ""}
             onValueChange={(v) => { setScelte((s) => ({ ...s, [f.nome]: (v as string) ?? "" })); setN(0); }}>
-            <SelectTrigger aria-label={f.nome} className={cn(scelte[f.nome] && "border-primary/60")}>
+            <SelectTrigger aria-label={f.nome} className={cn(scelte[f.nome] && "border-primary")}>
               <SelectValue>{(v: string) => f.voci[v] ?? f.nome}</SelectValue>
             </SelectTrigger>
             <SelectContent alignItemWithTrigger={false}>

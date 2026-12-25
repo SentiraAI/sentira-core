@@ -341,13 +341,13 @@ come sorgente TSX, senza niente di specifico del cliente: i testi arrivano da
 
 ```tsx
 import { Chat } from "sentira-core/chat";
-<Chat chiaveSessione="nomeprodotto_session_id" testata={<SidebarTrigger />} />
+<Chat chiaveSessione="nomeprodotto_session_id" />
 ```
 
 L'app la prepara come ogni altro pezzo di `web/` (sotto, «Frontend condiviso»).
 Dipendenze in più per la chat: `react-markdown`, `remark-gfm`, `remark-breaks`.
-Le classi della grafica (`accent-rail`, `led`, `tick-corners`…) stanno in
-`stili.css`.
+Le risposte usano `.prosa` di `stili.css`: è la classe per ogni testo markdown, anche
+nelle app (`<div className="prosa text-sm">`). Le classi `prose` non esistono.
 
 ### Cambiare la chat in tutti i prodotti
 
@@ -363,6 +363,9 @@ Le regole di business di un cliente restano nel suo `src/chat.py` (o nei file
 
 ## Frontend condiviso (`web/`)
 
+Lo stile di ogni prodotto, e perché è così, sta in [DESIGN.md](DESIGN.md): si legge
+prima di disegnare una pagina.
+
 Ciò che è uguale nei frontend Next.js dei prodotti, come sorgente TSX che l'app
 compila: il guscio delle pagine protette, il login, il tema, i componenti. Nell'app
 restano le pagine, le voci di menu, il logo, i contatori del menu e, se il cliente ne
@@ -376,12 +379,12 @@ guscio si fa una volta qui.
 | `sentira-core/motion` | `FadeIn`, `StaggerList`, `AnimatedNumber` (in formato italiano), `PageTransition` |
 | `sentira-core/ui` | `cn`, `useIsMobile`, `EmptyState`, `ErrorState`, `LoadingState`, `KpiCard`, `Conferma` (al posto di `window.confirm`), `ChartTooltip`, `coloreSerie(i)`. Accanto, un file ciascuno, i componenti shadcn (`web/ui/button.tsx`…) |
 | `sentira-core/auth` | `AuthGuard` (sblocca solo con `autenticato: true`; se il server non risponde, «Riprova»), `esci()` |
-| `sentira-core/layout` | `Guscio` (login verificato, menu laterale, testata con titolo e orologio, barra mobile), `type Conteggio`, `Providers`, `Login` (sfondo di default: particelle nel colore del brand e grana), `ErrorPage`, `NotFound`, `type NavItem`, `voceAttiva`, `useConteggio<T>(path)` |
+| `sentira-core/layout` | `Guscio` (login verificato, menu laterale a gruppi, testata, barra mobile), `type Conteggio`, `Intestazione` (`titolo`, `descrizione`, `azioni`: l'unico `h1` di ogni pagina), `Providers`, `Login`, `ErrorPage`, `NotFound`, `type NavItem`, `voceAttiva`, `useConteggio<T>(path)` |
 | `sentira-core/chat` | la pagina chat (sopra) |
 | `sentira-core/consumo` | `<ConsumoAI etichette intestazione className>`: spesa AI in € (mese, storico 6/12/24 mesi, per funzione, totali). Legge `GET /api/usage/stats`, che l'app serve con `sentira_core.ai_usage.usage_stats(db, PRICING, mesi=…, colonna_data=…)`; cambio `AI_USD_TO_EUR` (default 0.86) |
 | `sentira-core/tutorial` | per le demo: `<TestataDemo passi chiave ripristino>` nella prop `testata` del `Guscio` (avviso, tutorial che si propone la prima volta, ripristino con `POST /api/demo/ripristina`) e `<Tutorial>` da solo. Un `Passo` illumina un elemento (`dove`) e con `fatto` aspetta che l'utente lo faccia davvero. Lo sfondo del tutorial sta sopra i dialog: ciò che si illumina va in pagina, non in un `Dialog` |
 | `sentira-core/elenco` | `<Elenco righe testo unita schede filtri perPagina>`: per ogni elenco lungo. Schede col contatore, ricerca (tutte le parole, senza accenti), filtri a menu, pagine da 25, stato vuoto con «Azzera». Le righe le disegna l'app: `children` riceve quelle della pagina. `type Filtro` = `{ nome, voci, vale }`. Filtra nel browser: fino a qualche migliaio di righe |
-| `sentira-core/stili.css` | `@theme inline` (token → utility, comprese sidebar e grafici), `tw-animate-css`, `@layer base`, le classi usate dai componenti, il tema Sentira di default (rame su grafite, scuro e chiaro) e le decorazioni comuni (`card-copper-top`, grana, `seg`…) |
+| `sentira-core/stili.css` | `@theme inline` (token → utility, comprese sidebar e grafici), `tw-animate-css`, `dark:` legato al tema dell'app (`data-theme`) e non a quello del computer, `@layer base`, `.prosa`, il tema Sentira di default (rame su grafite, scuro e chiaro). I contrasti li misura `tests/test_stile.py` |
 
 Nell'app, una volta:
 
@@ -415,7 +418,11 @@ export default ErrorPage;
   useConteggi={useConteggiMenu}>{children}</Guscio>
 
 // lib/nav.ts — il menu, e i contatori accanto alle voci
-export const NAV_ITEMS: NavItem[] = [{ title: "Inbox", short: "Inbox", url: "/inbox", icon: Inbox, principale: true }];
+export const NAV_ITEMS: NavItem[] = [
+  { title: "Inbox", short: "Inbox", url: "/inbox", icon: Inbox, principale: true },
+  // `gruppo`: il titolo sotto cui sta nel menu; `etichetta`: una parola accanto alla voce
+  { title: "Statistiche", short: "Stat.", url: "/statistiche", icon: BarChart3, gruppo: "Andamento", etichetta: "Anteprima" },
+];
 export function useConteggiMenu(): Record<string, Conteggio> {
   const c = useConteggio<Record<string, number>>("/api/inbox/counts");
   return { "/inbox": c?.draft ?? 0 };   // { n, tono: "info" }: informativo, non da fare
@@ -424,7 +431,8 @@ export function useConteggiMenu(): Record<string, Conteggio> {
 
 `useConteggi` è un hook: il Guscio lo chiama dentro il login verificato, quindi
 nessuna richiesta parte da chi non è entrato. `testata` aggiunge un elemento in
-testata (un'etichetta «Demo», un'azione globale).
+testata (un'etichetta «Demo», un'azione globale). La testata non ripete il titolo: lo
+scrive ogni pagina con `<Intestazione titolo="Inbox" azioni={…} />`.
 
 Dentro `web/`: import relativi (niente `@/`, che è dell'app), `"use client"` in
 cima ai file con hook. Un componente shadcn nuovo si aggiunge in `web/ui/`, con
@@ -437,7 +445,7 @@ Arriva alle app con lo stesso giro della chat: nuovo tag, `npm install` del tarb
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e . pytest
 .venv/bin/python -m pytest tests/ -q
-node --test tests/elenco.test.ts
+node --test tests/*.test.ts
 ```
 
 I test non toccano mai la rete: `httpx` viene sostituito. Mandare una email vera

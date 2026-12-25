@@ -3,7 +3,6 @@ import type { LucideIcon } from "lucide-react";
 import { RotateCcw } from "lucide-react";
 import { AnimatedNumber } from "../motion";
 import { Button } from "./button";
-import { Card, CardContent, CardHeader, CardTitle } from "./card";
 import { Skeleton } from "./skeleton";
 import { cn } from "./utils";
 
@@ -19,10 +18,10 @@ export function EmptyState({ icon: Icon, title, body, action, className }: {
   className?: string;
 }) {
   return (
-    <div className={cn("flex min-h-40 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-border p-8 text-center", className)}>
-      {Icon && <Icon size={32} className="mb-2 text-muted-foreground/40" aria-hidden="true" />}
-      <p className="text-sm font-medium text-muted-foreground">{title}</p>
-      {body && <p className="text-xs text-muted-foreground/70">{body}</p>}
+    <div className={cn("flex min-h-40 flex-col items-center justify-center gap-1 rounded-lg border border-dashed p-8 text-center", className)}>
+      {Icon && <Icon size={24} className="mb-2 text-muted-foreground" aria-hidden="true" />}
+      <p className="text-sm font-medium">{title}</p>
+      {body && <p className="text-sm text-muted-foreground">{body}</p>}
       {action && <div className="mt-3">{action}</div>}
     </div>
   );
@@ -66,8 +65,9 @@ export function LoadingState({ rows = 3, height = "h-24", grid = false, classNam
   );
 }
 
-/** Un indicatore: titolo, numero che conta fino al valore, riga sotto. Con `onClick` è un bottone. */
-export function KpiCard({ title, value, suffix, icon: Icon, sub, onClick, colore = "text-primary" }: {
+/** Un indicatore: titolo, numero che conta fino al valore, riga sotto. Con `onClick` è un
+ *  vero bottone: `sub` allora non può contenere link o altri bottoni. */
+export function KpiCard({ title, value, suffix, icon: Icon, sub, onClick, colore = "text-muted-foreground" }: {
   title: string;
   /** un numero conta fino al valore; una stringa ("—") resta com'è */
   value: number | string;
@@ -78,32 +78,25 @@ export function KpiCard({ title, value, suffix, icon: Icon, sub, onClick, colore
   /** classe del colore dell'icona, es. "text-destructive" quando il numero è un allarme */
   colore?: string;
 }) {
+  // span e non div: dentro un <button> vale solo testo in linea
+  const contenuto = (
+    <>
+      <span className="flex items-start justify-between gap-2 text-sm font-medium">
+        {title}
+        <Icon size={16} className={cn("mt-0.5 shrink-0", colore)} aria-hidden="true" />
+      </span>
+      <span className="metric text-3xl font-semibold">
+        {typeof value === "number" ? <AnimatedNumber value={value} /> : value}{suffix}
+      </span>
+      {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
+    </>
+  );
+  const forma = "flex w-full flex-col gap-1.5 rounded-xl border bg-card p-4 text-left text-card-foreground";
+  if (!onClick) return <div className={forma}>{contenuto}</div>;
   return (
-    <Card
-      onClick={onClick}
-      role={onClick ? "button" : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      onKeyDown={onClick ? (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onClick();
-        }
-      } : undefined}
-      className={cn(
-        "border-t-2 border-t-primary transition-transform duration-200 ease-out hover:-translate-y-0.5",
-        onClick && "cursor-pointer",
-      )}
-    >
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-        <CardTitle className="text-sm font-medium">{title}</CardTitle>
-        <Icon size={18} className={colore} />
-      </CardHeader>
-      <CardContent>
-        <div className="metric font-instrument text-3xl font-bold">
-          {typeof value === "number" ? <AnimatedNumber value={value} /> : value}{suffix}
-        </div>
-        {sub && <div className="mt-1 text-xs text-muted-foreground">{sub}</div>}
-      </CardContent>
-    </Card>
+    <button type="button" onClick={onClick}
+      className={cn(forma, "transition-colors outline-none hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50")}>
+      {contenuto}
+    </button>
   );
 }

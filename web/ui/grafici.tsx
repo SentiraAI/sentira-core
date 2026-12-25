@@ -19,10 +19,10 @@ export function ChartTooltip({ active, payload }: {
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
   return (
-    <div className="rounded-lg border border-primary/40 bg-card/90 px-3 py-2 text-sm shadow backdrop-blur-sm">
+    <div className="rounded-lg border bg-popover px-3 py-2 text-sm text-popover-foreground shadow-md">
       <div className="font-medium">{p.nome}</div>
       <div className="text-muted-foreground">{p.valore}</div>
-      {p.extra && <div className="text-xs text-muted-foreground/70">{p.extra}</div>}
+      {p.extra && <div className="text-xs text-muted-foreground">{p.extra}</div>}
     </div>
   );
 }

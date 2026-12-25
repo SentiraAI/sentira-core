@@ -2,7 +2,7 @@
 
 import { useTheme } from "next-themes";
 import { Moon, Sun } from "lucide-react";
-import { SidebarMenuButton, useSidebar } from "../ui/sidebar";
+import { SidebarMenuButton } from "../ui/sidebar";
 
 /** Scuro ↔ chiaro, come voce del menu laterale (va dentro un SidebarMenuItem).
  *  `resolvedTheme`, non `theme`: è il tema davvero applicato. Finché next-themes non
@@ -10,13 +10,12 @@ import { SidebarMenuButton, useSidebar } from "../ui/sidebar";
  *  statico, quindi primo e secondo disegno coincidono. */
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
-  const { state } = useSidebar();
   const scuro = resolvedTheme !== "light";
 
   return (
     <SidebarMenuButton onClick={() => setTheme(scuro ? "light" : "dark")} tooltip={scuro ? "Tema chiaro" : "Tema scuro"}>
-      {scuro ? <Sun size={18} className="text-primary" /> : <Moon size={18} className="text-primary" />}
-      {state !== "collapsed" && <span>{scuro ? "Chiaro" : "Scuro"}</span>}
+      {scuro ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+      <span>{scuro ? "Tema chiaro" : "Tema scuro"}</span>
     </SidebarMenuButton>
   );
 }

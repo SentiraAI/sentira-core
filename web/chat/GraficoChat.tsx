@@ -1,7 +1,6 @@
 "use client";
 
 import { Bar, BarChart, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BarChart3 } from "lucide-react";
 import { ChartTooltip, coloreSerie } from "../ui/grafici";
 
 /* Grafico dentro una risposta della chat. Il backend (mostra_grafico, vedi
@@ -33,7 +32,7 @@ function TooltipColonne({ active, payload, label }: {
   if (!active || !payload?.length) return null;
   const totale = payload.reduce((s, p) => s + p.value, 0);
   return (
-    <div className="rounded-lg border border-primary/40 bg-card/90 px-3 py-2 text-sm shadow backdrop-blur-sm">
+    <div className="rounded-lg border bg-popover px-3 py-2 text-sm text-popover-foreground shadow-md">
       <div className="font-medium">{label}{payload.length > 1 && ` · ${totale}`}</div>
       {payload.filter((p) => p.value).map((p) => (
         <div key={p.name} className="text-muted-foreground">
@@ -52,10 +51,8 @@ export function GraficoChat({ testo }: { testo: string }) {
   const piuSerie = s.serie.length > 1;
 
   return (
-    <figure className="not-prose my-3 w-[36rem] max-w-full rounded-md border border-border/70 bg-background/40 p-3">
-      <figcaption className="mb-2 flex items-center gap-2 text-sm font-medium">
-        <BarChart3 size={15} className="text-primary" /> {s.titolo}
-      </figcaption>
+    <figure className="my-3 w-[36rem] max-w-full rounded-lg border bg-card p-3">
+      <figcaption className="mb-2 text-sm font-medium">{s.titolo}</figcaption>
       {s.nota && <p className="-mt-1 mb-2 text-xs text-muted-foreground">{s.nota}</p>}
       {vuoto ? (
         <p className="py-6 text-center text-sm text-muted-foreground">Nessun dato da mostrare.</p>
@@ -75,7 +72,7 @@ export function GraficoChat({ testo }: { testo: string }) {
       ) : (
         <ResponsiveContainer width="100%" height={240}>
           <BarChart data={s.dati} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-            <XAxis dataKey="nome" fontSize={11} tickLine={false} axisLine={false} />
+            <XAxis dataKey="nome" fontSize={12} tickLine={false} axisLine={false} />
             <YAxis fontSize={12} tickLine={false} axisLine={false} allowDecimals={false} width={28} />
             <Tooltip content={<TooltipColonne />} cursor={{ fill: "var(--muted)", opacity: 0.3 }} />
             {piuSerie && <Legend iconType="square" iconSize={10} wrapperStyle={{ fontSize: 12 }} />}
@@ -88,7 +85,7 @@ export function GraficoChat({ testo }: { testo: string }) {
       )}
       {!vuoto && (
         <details className="mt-2 text-xs text-muted-foreground">
-          <summary className="cursor-pointer select-none hover:text-foreground">Vedi i numeri</summary>
+          <summary className="select-none hover:text-foreground pointer-coarse:py-3.5">Vedi i numeri</summary>
           <table className="mt-2 w-full border-collapse">
             <thead>
               <tr>

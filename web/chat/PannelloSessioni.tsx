@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, MessageSquare, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Check, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { createClient, getJson } from "../api";
 import { dataRelativa } from "../formato";
 import { Conferma } from "../ui/Conferma";
-import { BOTTONE } from "./stile";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Skeleton } from "../ui/skeleton";
+import { cn } from "../ui/utils";
 
 interface Sessione {
   id: number;
@@ -20,11 +23,10 @@ interface Props {
   onNuova: () => void;
   onRegistraAggiorna: (fn: () => void) => void;
   testata?: ReactNode;
+  className?: string;
 }
 
-const ICONA = `${BOTTONE} size-8 hover:bg-muted hover:text-foreground`;
-
-export function PannelloSessioni({ attiva, onSeleziona, onNuova, onRegistraAggiorna, testata }: Props) {
+export function PannelloSessioni({ attiva, onSeleziona, onNuova, onRegistraAggiorna, testata, className }: Props) {
   const [sessioni, setSessioni] = useState<Sessione[]>([]);
   const [cerca, setCerca] = useState("");
   const [caricamento, setCaricamento] = useState(false);
@@ -98,67 +100,53 @@ export function PannelloSessioni({ attiva, onSeleziona, onNuova, onRegistraAggio
     : sessioni;
 
   return (
-    <div className="flex h-full w-72 shrink-0 flex-col border-r bg-background">
-      <div className="flex items-center gap-2 border-b border-border/60 px-3 py-3">
+    <div className={cn("flex h-full flex-col", className)}>
+      <div className="flex min-h-11 items-center gap-2 px-3">
         {testata}
-        <span className="led led-on text-primary" />
-        <h2 className="font-display tracking-[0.1em] text-base">CHAT</h2>
+        <h2 className="text-sm font-semibold">Conversazioni</h2>
       </div>
 
       <div className="flex gap-2 px-3 py-2">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <input
-            value={cerca}
-            onChange={(e) => setCerca(e.target.value)}
-            placeholder="Cerca..."
-            aria-label="Cerca nelle chat"
-            className="h-8 w-full rounded-lg border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-          />
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input type="search" value={cerca} onChange={(e) => setCerca(e.target.value)}
+            placeholder="Cerca" aria-label="Cerca nelle conversazioni" className="pl-8" />
         </div>
         {sessioni.length > 0 && (
-          <button type="button" className={`${ICONA} text-muted-foreground hover:text-destructive`}
-            onClick={() => setConfermaTutte(true)} title="Elimina tutte le chat" aria-label="Elimina tutte le chat">
-            <Trash2 className="h-4 w-4" />
-          </button>
+          <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive"
+            onClick={() => setConfermaTutte(true)} title="Elimina tutte le conversazioni" aria-label="Elimina tutte le conversazioni">
+            <Trash2 />
+          </Button>
         )}
-        <button type="button" className={`${ICONA} border-border`} onClick={onNuova}
-          title="Nuova chat" aria-label="Nuova chat">
-          <Plus className="h-4 w-4" />
-        </button>
+        <Button variant="outline" size="icon" onClick={onNuova} title="Nuova conversazione" aria-label="Nuova conversazione">
+          <Plus />
+        </Button>
       </div>
 
-      <Conferma open={confermaTutte} onOpenChange={setConfermaTutte} titolo="Eliminare tutte le chat?"
-        descrizione="Cancella tutte le conversazioni e non si può annullare." etichetta="Elimina tutto"
+      <Conferma open={confermaTutte} onOpenChange={setConfermaTutte} titolo="Eliminare tutte le conversazioni?"
+        descrizione="Si cancellano tutte e non si può annullare." etichetta="Elimina tutto"
         distruttiva onConferma={eliminaTutte} />
 
-      <div className="flex-1 overflow-y-auto px-2">
+      <div className="flex-1 overflow-y-auto px-2 pb-2">
         {caricamento && sessioni.length === 0 ? (
-          <div className="space-y-2 px-2 py-2">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-10 w-full animate-pulse rounded-md bg-muted" />
-            ))}
+          <div className="space-y-2 px-1 py-2" role="status" aria-label="Caricamento delle conversazioni">
+            {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}
           </div>
         ) : filtrate.length === 0 ? (
-          <div className="relative flex flex-col items-center justify-center gap-3 overflow-hidden rounded-md py-12 text-muted-foreground">
-            <div className="absolute inset-0 grid-instrument opacity-40" aria-hidden />
-            <MessageSquare className="relative h-8 w-8 opacity-30" />
-            <p className="relative text-[11px] font-mono uppercase tracking-wider">
-              {cerca.trim() ? "Nessun risultato" : "Nessuna chat"}
-            </p>
-          </div>
+          <p className="px-2 py-8 text-center text-sm text-muted-foreground">
+            {cerca.trim() ? "Nessuna conversazione con queste parole." : "Le tue conversazioni compariranno qui."}
+          </p>
         ) : (
           <ul className="space-y-0.5 py-1">
             {filtrate.map((s) => {
               const selezionata = s.id === attiva;
+              const inRinomina = rinomina === s.id;
               return (
                 <li key={s.id}
-                  className={`group relative flex items-center gap-2.5 rounded-md border px-3 py-2 transition-colors ${
-                    selezionata ? "accent-rail border-primary/30 bg-primary/10"
-                      : "border-transparent hover:border-border/60 hover:bg-accent/60"}`}>
-                  <MessageSquare className={`h-3.5 w-3.5 shrink-0 ${selezionata ? "text-primary" : "text-muted-foreground"}`} />
-                  {rinomina === s.id ? (
-                    <input
+                  className={cn("group relative flex items-center rounded-md transition-colors hover:bg-muted", selezionata && "bg-muted")}>
+                  {selezionata && <span aria-hidden="true" className="absolute inset-y-1 left-0 w-[3px] rounded-r-full bg-primary" />}
+                  {inRinomina ? (
+                    <Input
                       ref={inputRinomina}
                       value={nuovoTitolo}
                       aria-label="Nuovo titolo"
@@ -168,27 +156,29 @@ export function PannelloSessioni({ attiva, onSeleziona, onNuova, onRegistraAggio
                         if (e.key === "Enter") salvaRinomina(s.id);
                         if (e.key === "Escape") setRinomina(null);
                       }}
-                      className="min-w-0 flex-1 border-b border-primary bg-transparent text-xs outline-none"
+                      className="m-1 flex-1"
                     />
                   ) : (
-                    <button type="button" onClick={() => onSeleziona(s.id)} className="min-w-0 flex-1 text-left">
-                      <p className="truncate text-xs font-medium">{s.title ?? "Chat senza titolo"}</p>
-                      <p className="font-mono text-[10px] tabular-nums text-muted-foreground/80">{dataRelativa(s.created_at)}</p>
+                    <button type="button" onClick={() => onSeleziona(s.id)} aria-current={selezionata || undefined}
+                      className="min-w-0 flex-1 rounded-md px-3 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      <span className={cn("block truncate text-sm", selezionata && "font-medium")}>{s.title ?? "Senza titolo"}</span>
+                      <span className="block text-xs text-muted-foreground">{dataRelativa(s.created_at)}</span>
                     </button>
                   )}
-                  {rinomina === s.id ? (
-                    <span className="flex shrink-0 gap-0.5">
-                      <button type="button" className={`${ICONA} size-6`} onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => salvaRinomina(s.id)} aria-label="Salva titolo"><Check className="h-3.5 w-3.5" /></button>
-                      <button type="button" className={`${ICONA} size-6`} onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => setRinomina(null)} aria-label="Annulla"><X className="h-3.5 w-3.5" /></button>
+                  {inRinomina ? (
+                    <span className="flex shrink-0 pr-1">
+                      <Button variant="ghost" size="icon-xs" onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => salvaRinomina(s.id)} aria-label="Salva titolo"><Check /></Button>
+                      <Button variant="ghost" size="icon-xs" onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setRinomina(null)} aria-label="Annulla"><X /></Button>
                     </span>
                   ) : (
-                    <span className="flex shrink-0 gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-                      <button type="button" className={`${ICONA} size-6`} onClick={() => iniziaRinomina(s)}
-                        title="Rinomina" aria-label="Rinomina"><Pencil className="h-3.5 w-3.5" /></button>
-                      <button type="button" className={`${ICONA} size-6 hover:text-destructive`} onClick={() => elimina(s.id)}
-                        title="Elimina" aria-label="Elimina"><Trash2 className="h-3.5 w-3.5" /></button>
+                    // al dito il passaggio del mouse non esiste: le azioni si vedono sempre
+                    <span className="flex shrink-0 pr-1 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+                      <Button variant="ghost" size="icon-xs" onClick={() => iniziaRinomina(s)}
+                        title="Rinomina" aria-label="Rinomina"><Pencil /></Button>
+                      <Button variant="ghost" size="icon-xs" className="hover:text-destructive" onClick={() => elimina(s.id)}
+                        title="Elimina" aria-label="Elimina"><Trash2 /></Button>
                     </span>
                   )}
                 </li>
